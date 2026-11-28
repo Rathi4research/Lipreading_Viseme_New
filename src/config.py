@@ -31,6 +31,7 @@ class Config:
         cls.VIDEO_DIR = os.path.join(data_dir, "videos")
         cls.ALIGNMENT_DIR = os.path.join(data_dir, "alignments")
         cls.PREPROCESSED_DIR = os.path.join(data_dir, "preprocessed_lips")
+        cls.LRW_PREPROCESSED_DIR = os.path.join(data_dir, "lrw_preprocessed")
 
     # Model parameters
     VISUAL_FEATURE_DIM = 512
@@ -137,6 +138,38 @@ class Config:
     UNKNOWN_SPEAKER_ID = NUM_SPEAKERS
     # Probability of replacing a training sample's speaker with UNKNOWN_SPEAKER_ID (trains that slot)
     SPEAKER_DROPOUT = 0.2
+
+    # Dataset (main.py --dataset grid|lrw). GRID is the default; LRW generalization support lives
+    # behind Config.set_dataset('lrw'), which swaps VOCABULARY/VOCAB_SIZE/SEQUENCE_LENGTH together
+    # (never reassign these three directly). LRW has no speaker identity, so every LRW clip uses
+    # the GRID speaker table's UNKNOWN_SPEAKER_ID slot above — NUM_SPEAKERS/SPEAKER_TO_ID stay as is.
+    DATASET = 'grid'
+    GRID_SEQUENCE_LENGTH = SEQUENCE_LENGTH          # 75, restored by set_dataset('grid')
+    LRW_SEQUENCE_LENGTH = 29                        # every LRW clip is exactly 29 frames at 25 fps
+    LRW_PREPROCESSED_DIR = os.path.join(DATA_DIR, 'lrw_preprocessed')  # <split>/<word>/<utt>.npy(+.meta.npz)
+
+    @classmethod
+    def set_lrw_dir(cls, lrw_preprocessed_dir):
+        cls.LRW_PREPROCESSED_DIR = lrw_preprocessed_dir
+
+    @classmethod
+    def set_dataset(cls, name):
+        """Switch the vocabulary/sequence length between 'grid' (default) and 'lrw'. Call this
+        before building the model or data loaders (main.py does, from --dataset) — several model
+        components read Config.VOCABULARY/.VOCAB_SIZE/.SEQUENCE_LENGTH only at construction time,
+        not at import time, so the switch must happen first."""
+        if name not in ('grid', 'lrw'):
+            raise ValueError(f"dataset must be 'grid' or 'lrw', got {name!r}")
+        cls.DATASET = name
+        if name == 'lrw':
+            from src.lrw_vocab import load_words
+            cls.VOCABULARY = load_words() + ['sil']
+            cls.SEQUENCE_LENGTH = cls.LRW_SEQUENCE_LENGTH
+        else:
+            cls.VOCABULARY = cls.COMMANDS + cls.COLORS + cls.PREPOSITIONS + cls.LETTERS + cls.DIGITS + \
+                cls.ADVERBS + ['sil']
+            cls.SEQUENCE_LENGTH = cls.GRID_SEQUENCE_LENGTH
+        cls.VOCAB_SIZE = len(cls.VOCABULARY)
 
     # Device
     DEVICE = detect_device()

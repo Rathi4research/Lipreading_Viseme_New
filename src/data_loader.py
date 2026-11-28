@@ -454,7 +454,24 @@ def create_data_loaders(train_subjects=['s1'], val_subjects=['s2'], test_subject
 
     max_samples_per_subject caps utterances per speaker (e.g. for a quick local run).
     test_corrupt_ratio applies the controlled frame corruption to the test split only.
+
+    Config.DATASET == 'lrw': train_subjects/val_subjects/test_subjects are ignored (LRW's
+    train/val/test are fixed splits of the dataset itself, not speakers); max_samples_per_subject
+    is reused as a per-word clip cap.
     """
+    if Config.DATASET == 'lrw':
+        from src.lrw_data import LRWDataset
+
+        def make_lrw(split, shuffle, augment, corrupt=0.0):
+            dataset = LRWDataset(Config.LRW_PREPROCESSED_DIR, split=split,
+                                 max_samples_per_subject=max_samples_per_subject, augment=augment,
+                                 corrupt_ratio=corrupt)
+            return make_loader(dataset, shuffle)
+
+        train_loader = make_lrw('train', shuffle=True, augment=Config.AUGMENT)
+        val_loader = make_lrw('val', shuffle=False, augment=False)
+        test_loader = make_lrw('test', shuffle=False, augment=False, corrupt=test_corrupt_ratio)
+        return train_loader, val_loader, test_loader
 
     def make(subjects, shuffle, augment, corrupt=0.0):
         dataset = GRIDDataset(Config.DATA_DIR, subjects=subjects, max_samples_per_subject=max_samples_per_subject,

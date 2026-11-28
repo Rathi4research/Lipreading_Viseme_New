@@ -20,6 +20,7 @@ kept for reference only and does not match the current code.)
    - Training: `RUN_TRAINING`, `RUN_NAME` (one per configuration), speakers (default: the LipNet
      unseen-speaker split — validate s20 s22, test s1 s2, train the other 29), `MODEL_TYPE`, `SEQ_MODEL`,
      `VISUAL_POOL`, `GATE`, epochs, batch size, learning rate, `AMP`, `SEED`, `CORRUPT_RATIO` (robustness test).
+   - `DATASET = "grid"` (default) or `"lrw"` — see "Generalization on LRW" below.
 3. *Runtime → Run all*. After a disconnect, Run all again: finished speakers are skipped and training resumes
    from the run's `last_model.pth` (with the same model settings).
 
@@ -28,11 +29,26 @@ Train one `RUN_NAME` per configuration, e.g. the proposed gate and its baselines
 `GATE = intrinsic-extrinsic | ambiguity | entropy | learned | hard`, plus `MODEL_TYPE = baseline` and
 `visual_only`, and the `SEQ_MODEL` ablation. Compare `test_results.json` / `evaluation/` across runs.
 
+## Generalization on LRW
+Set `DATASET = "lrw"` to train/evaluate on LRW (Lip Reading in the Wild, 500 words) instead of GRID — an
+in-the-wild generalization test, same model/code. GRID preprocessing cells are skipped; instead:
+1. **Preprocess once, elsewhere** (LRW's raw videos are ~70 GB; this does not need to run on Colab):
+   `python scripts/preprocess_lrw.py --lrw-dir <lipread_mp4 root> --output-dir data/lrw_preprocessed`
+   (defaults: 200 train / 10 val / all 50 test clips per word, fixed seed). Upload the resulting
+   `data/lrw_preprocessed/` (or per-split `.tar.gz` archives, via `--backup-dir`) to Drive at
+   `LRW_DRIVE_DIR` (default `<OUTPUT_DIR>/lrw_preprocessed`).
+2. In Settings, set `DATASET = "lrw"` and `LRW_DRIVE_DIR` if different from the default. Speaker fields
+   (`TRAIN_SPEAKERS`/`VAL_SPEAKERS`/`TEST_SPEAKERS`) are ignored — LRW's splits are the dataset's own.
+3. Run all: cell 11b stages the crops from Drive to local disk, then training/evaluation proceed exactly
+   as for GRID. `test_results.json`/`evaluation_results.json` gain a `word_homophene` field (LRW words with
+   identical viseme sequences, e.g. `million`/`billion` — the LRW analogue of the GRID letter analysis).
+
 ## What ends up on Drive
 ```
 <OUTPUT_DIR>/
 ├── preprocessed/<crop-mode>_scale<s>_<size>px/sN_preprocessed.tar.gz   # .npy crops + .meta.npz landmarks
 ├── alignments/sN_alignments.tar.gz
+├── lrw_preprocessed/<split>/<word>/<utt>.npy(+.meta.npz), manifest.json   # LRW (DATASET = "lrw")
 └── runs/<RUN_NAME>/   best_model.pth, last_model.pth, training_metrics.csv, test_results.json,
                        training_curves.png, evaluation/ (report, JSON, plots; *_corrupt0.3 = robustness test),
                        lipreading.log, tensorboard/, run_config.json

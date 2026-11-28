@@ -99,7 +99,7 @@ def main():
     data_dir = flag_value(train_args, '--data-dir')
     eval_common = (['--test-subjects', *test_subjects] + (['--data-dir', data_dir[0]] if data_dir else [])
                    + [a for f in ('--batch-size', '--num-workers', '--max-samples-per-subject', '--device',
-                                  '--frame-size', '--min-detected-ratio')
+                                  '--frame-size', '--min-detected-ratio', '--dataset', '--lrw-dir')
                       if flag_value(train_args, f) for a in (f, *flag_value(train_args, f))])
 
     os.makedirs(args.runs_dir, exist_ok=True)

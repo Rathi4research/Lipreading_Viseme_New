@@ -8,7 +8,8 @@ checkpoints/
 runs/
 plots/
 results/
-data/
+data/*
+!data/lrw_words.txt
 *.dat
 *.whl
 

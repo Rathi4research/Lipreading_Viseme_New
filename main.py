@@ -153,8 +153,14 @@ def evaluate_model(args):
     model = ModelFactory.load_pretrained_model(args.checkpoint_path, args.model_type)
     logger.info(f"Loaded model {model.model_config} from {args.checkpoint_path}")
 
-    test_set = GRIDDataset(Config.DATA_DIR, subjects=args.test_subjects,
-                           max_samples_per_subject=args.max_samples_per_subject, corrupt_ratio=args.corrupt_ratio)
+    if Config.DATASET == 'lrw':
+        from src.lrw_data import LRWDataset
+        test_set = LRWDataset(Config.LRW_PREPROCESSED_DIR, split='test',
+                              max_samples_per_subject=args.max_samples_per_subject,
+                              corrupt_ratio=args.corrupt_ratio)
+    else:
+        test_set = GRIDDataset(Config.DATA_DIR, subjects=args.test_subjects,
+                               max_samples_per_subject=args.max_samples_per_subject, corrupt_ratio=args.corrupt_ratio)
     if args.corrupt_ratio:
         logger.info(f"Controlled corruption: about {args.corrupt_ratio:.0%} of each clip's frames replaced and flagged")
     evaluator = LipReadingEvaluator(model, make_loader(test_set, shuffle=False), device=Config.DEVICE)
@@ -195,11 +201,12 @@ def inference_demo(args):
             shown += 1
             ref = batch['sentences'][i]
             valid = batch['phonemes'][i] != -1
+            n_words = len(ref.split())
             logger.info(f"\n{'=' * 50}")
             logger.info(f"DEMO SAMPLE {shown}: subject {batch['subjects'][i]}, utterance {batch['utterance_ids'][i]}")
             logger.info(f"Reference:   {ref}")
-            logger.info(f"Greedy:      {p['greedy_text'][i]}   (word errors {word_errors(ref, p['greedy_text'][i])[0]}/6)")
-            logger.info(f"Constrained: {p['constrained_text'][i]}   (word errors {word_errors(ref, p['constrained_text'][i])[0]}/6)")
+            logger.info(f"Greedy:      {p['greedy_text'][i]}   (word errors {word_errors(ref, p['greedy_text'][i])[0]}/{n_words})")
+            logger.info(f"Constrained: {p['constrained_text'][i]}   (word errors {word_errors(ref, p['constrained_text'][i])[0]}/{n_words})")
             p_pred = p['phoneme_predictions'][i].cpu()[valid].tolist()
             logger.info(f"Frame phonemes (pred):   {collapse_phonemes(p_pred)}")
             logger.info(f"Frame phonemes (target): {collapse_phonemes(batch['phonemes'][i][valid].tolist())}")
@@ -331,13 +338,24 @@ def main():
     parser.add_argument('--checkpoint-path', type=str, help='Path to model checkpoint')
     parser.add_argument('--resume-from', type=str, help='Resume training from checkpoint')
 
+    # Dataset selection
+    parser.add_argument('--dataset', choices=['grid', 'lrw'], default='grid',
+                        help="'grid' (default): GRID corpus, speaker-independent split. 'lrw': "
+                             "LRW (Lip Reading in the Wild), 500-word in-the-wild generalization test; "
+                             "--train-subjects/--val-subjects/--test-subjects are ignored (LRW's "
+                             "train/val/test are fixed dataset splits, not speakers) and "
+                             "--max-samples-per-subject is reused as a per-word clip cap.")
+    parser.add_argument('--lrw-dir', type=str, default=None,
+                        help='LRW preprocessed crops root (default: Config.LRW_PREPROCESSED_DIR, '
+                             '<data-dir>/lrw_preprocessed); <lrw-dir>/<split>/<word>/<utt>.npy')
+
     # Data configuration
     parser.add_argument('--train-subjects', nargs='+', default=['s1'],
-                        help='Subjects for training')
+                        help='Subjects for training (GRID only)')
     parser.add_argument('--val-subjects', nargs='+', default=['s2'],
-                        help='Subjects for validation')
+                        help='Subjects for validation (GRID only)')
     parser.add_argument('--test-subjects', nargs='+', default=['s3'],
-                        help='Subjects for testing')
+                        help='Subjects for testing (GRID only)')
 
     # Training configuration
     parser.add_argument('--num-epochs', type=int, default=Config.NUM_EPOCHS,
@@ -409,6 +427,9 @@ def main():
     Config.SELECT_METRIC = args.select_metric
     set_seed(args.seed)
     Config.set_data_dir(args.data_dir)
+    Config.set_dataset(args.dataset)
+    if args.lrw_dir:
+        Config.set_lrw_dir(args.lrw_dir)
     if args.frame_size:
         Config.FRAME_WIDTH = Config.FRAME_HEIGHT = args.frame_size
     if args.no_augment:
@@ -416,6 +437,7 @@ def main():
 
     logger.info(f"Using device: {Config.DEVICE}")
     logger.info(f"Mode: {args.mode}")
+    logger.info(f"Dataset: {Config.DATASET} ({Config.VOCAB_SIZE} words, {Config.SEQUENCE_LENGTH} frames)")
     logger.info(f"Model type: {args.model_type or ('full' if args.mode == 'train' else 'from checkpoint')}")
     logger.info(f"Data dir: {Config.DATA_DIR} | Model input: {Config.FRAME_HEIGHT}x{Config.FRAME_WIDTH} | "
                 f"Train augmentation: {'on' if Config.AUGMENT else 'off'}")

@@ -256,9 +256,13 @@ class ContextualLanguageModel(nn.Module):
     speaker-independent split, where val/test speakers would otherwise get untrained embeddings).
     """
 
-    def __init__(self, num_speakers=Config.NUM_SPEAKERS, vocab_size=len(Config.VOCABULARY),
+    def __init__(self, num_speakers=Config.NUM_SPEAKERS, vocab_size=None,
                  speaker_dropout=Config.SPEAKER_DROPOUT):
         super().__init__()
+        # Resolved here, not as a default argument: a default bound at class-definition (import)
+        # time would freeze len(Config.VOCABULARY) at whatever it was then, ignoring a later
+        # Config.set_dataset() switch (e.g. to LRW's 500-word vocabulary).
+        vocab_size = vocab_size or len(Config.VOCABULARY)
         self.base_lm = HierarchicalLanguageModel(
             vocab_size=Config.VOCAB_SIZE,
             phoneme_vocab_size=Config.PHONEME_VOCAB_SIZE

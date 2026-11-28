@@ -32,9 +32,15 @@ class LipReadingEvaluator:
         print(f"\n{'=' * 70}\nEVALUATION SUMMARY\n{'=' * 70}")
         print(f"Greedy      WER {g['wer']:.4f}  CER {g['cer']:.4f}  sentence acc {g['sentence_accuracy']:.4f}")
         print(f"Constrained WER {c['wer']:.4f}  CER {c['cer']:.4f}  sentence acc {c['sentence_accuracy']:.4f}")
-        ls = c['letter_slot']
-        print(f"Letter slot (constrained): acc {ls['accuracy']:.4f} | homophene letters {ls['homophene_letter_accuracy']:.4f} "
-              f"| distinct letters {ls['distinct_letter_accuracy']:.4f} | within-group confusion {ls['within_group_confusion_rate']:.4f}")
+        if r.get('word_homophene'):
+            wh = r['word_homophene']
+            print(f"Word homophenes (constrained): overall acc {wh['accuracy']:.4f} | homophene words "
+                  f"{wh['homophene_word_accuracy']:.4f} (n={wh['homophene_words']}) | distinct words "
+                  f"{wh['distinct_word_accuracy']:.4f} | within-group confusion {wh['within_group_confusion_rate']:.4f}")
+        else:
+            ls = c['letter_slot']
+            print(f"Letter slot (constrained): acc {ls['accuracy']:.4f} | homophene letters {ls['homophene_letter_accuracy']:.4f} "
+                  f"| distinct letters {ls['distinct_letter_accuracy']:.4f} | within-group confusion {ls['within_group_confusion_rate']:.4f}")
         print(f"Frame: viseme {f['viseme_accuracy']:.4f}, phoneme {f['phoneme_accuracy']:.4f} | speech-only viseme "
               f"{f['speech_viseme_accuracy']:.4f}, phoneme {f['speech_phoneme_accuracy']:.4f}")
         if r['gate']:
@@ -91,15 +97,24 @@ class LipReadingEvaluator:
             s = r[name]
             lines += [f"{name.upper()} DECODING", "-" * 40,
                       f"WER {s['wer']:.4f}   CER {s['cer']:.4f}   sentence accuracy {s['sentence_accuracy']:.4f}   "
-                      f"well-formed {s['well_formed_rate']:.4f}",
-                      "Slot accuracy: " + ", ".join(f"{k} {v:.3f}" for k, v in s['slot_accuracy'].items())]
-            ls = s['letter_slot']
-            lines += [f"Letter slot: accuracy {ls['accuracy']:.4f}; homophene letters {ls['homophene_letter_accuracy']:.4f} "
-                      f"(n={ls['homophene_letters']}); distinct letters {ls['distinct_letter_accuracy']:.4f}; "
-                      f"within-group confusion {ls['within_group_confusion_rate']:.4f}",
-                      "Letter pair confusion: " + ", ".join(f"{k} {v:.3f} (n={ls['pair_counts'][k]})"
-                                                            for k, v in ls['pair_confusion_rate'].items()), ""]
-        lines.append(f"Letter homophene groups (identical viseme sequences): {r['homophene_groups']}")
+                      f"well-formed {s['well_formed_rate']:.4f}"]
+            if r.get('word_homophene') is None:
+                lines.append("Slot accuracy: " + ", ".join(f"{k} {v:.3f}" for k, v in s['slot_accuracy'].items()))
+                ls = s['letter_slot']
+                lines += [f"Letter slot: accuracy {ls['accuracy']:.4f}; homophene letters {ls['homophene_letter_accuracy']:.4f} "
+                          f"(n={ls['homophene_letters']}); distinct letters {ls['distinct_letter_accuracy']:.4f}; "
+                          f"within-group confusion {ls['within_group_confusion_rate']:.4f}",
+                          "Letter pair confusion: " + ", ".join(f"{k} {v:.3f} (n={ls['pair_counts'][k]})"
+                                                                for k, v in ls['pair_confusion_rate'].items())]
+            lines.append("")
+        if r.get('word_homophene') is not None:
+            wh = r['word_homophene']
+            lines.append(f"Word homophenes (constrained, 500-word lexicon decode): accuracy {wh['accuracy']:.4f}; "
+                         f"homophene words {wh['homophene_word_accuracy']:.4f} (n={wh['homophene_words']}); "
+                         f"distinct words {wh['distinct_word_accuracy']:.4f}; within-group confusion "
+                         f"{wh['within_group_confusion_rate']:.4f}")
+        else:
+            lines.append(f"Letter homophene groups (identical viseme sequences): {r['homophene_groups']}")
         f = r['frame']
         lines += ["", "FRAME-LEVEL", "-" * 40,
                   f"Viseme {f['viseme_accuracy']:.4f}  Phoneme {f['phoneme_accuracy']:.4f}  "

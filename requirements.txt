@@ -33,6 +33,9 @@ PyYAML>=6.0
 # Audio processing (if needed for alignment files)
 librosa>=0.9.0
 
+# LRW: CMU pronunciation dictionary (word -> ARPAbet phonemes) for per-frame phoneme labels
+cmudict>=1.0
+
 # Optional: for better performance
 # CUDA toolkit (install separately)
 # cuDNN (install separately)

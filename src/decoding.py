@@ -81,20 +81,23 @@ _GRAMMAR = _GridGrammar()
 
 
 class _GridCTCGraph:
-    """CTC topology of the GRID grammar, for best-path (Viterbi) decoding.
+    """CTC topology of a fixed-slot grammar, for best-path (Viterbi) decoding.
 
-    Each slot word is spelled as its characters (words after the first are prefixed with a space);
-    every character has an emitting state and a following blank state, plus one leading blank.
+    `slots` is a list of word lists, one per slot (GRID: 6 slots, command/colour/.../adverb; a
+    lexicon decoder such as LRW's is the degenerate one-slot case: slots=[500 words]). Each slot
+    word is spelled as its characters (words after the first slot are prefixed with a space); every
+    character has an emitting state and a following blank state, plus one leading blank.
     Transitions follow CTC rules: stay, move to the next character (directly unless it repeats the
     previous one), or pass through a blank; the first character of a word in slot k is reachable from
     the end (last character or its blank) of any word in slot k-1.
     """
 
-    def __init__(self):
+    def __init__(self, slots):
+        self.slots = slots
         labels, slot_word, preds = [BLANK], [(-1, None)], [[0]]   # state 0 = leading blank
         ends_prev = None
         start_states = [0]
-        for slot, vocab in enumerate(GRID_SLOTS):
+        for slot, vocab in enumerate(slots):
             ends = []
             for word in vocab:
                 token = word if slot == 0 else ' ' + word
@@ -123,6 +126,38 @@ class _GridCTCGraph:
 
 
 _GRAPH = None
+_LEXICON_GRAPHS = {}
+
+
+def _viterbi_decode(log_probs, graph, length=None):
+    """Best CTC path restricted to `graph`'s grammar (exact Viterbi). Returns '' if no path fits
+    (e.g. length 0); the caller falls back to greedy_decode in that case."""
+    lp = np.asarray(log_probs, dtype=np.float64)
+    if length is not None:
+        lp = lp[:length]
+    T = lp.shape[0]
+    if T == 0:
+        return None
+    emit = lp[:, graph.labels]                                   # (T, S)
+    delta = np.full(len(graph.labels), -np.inf)
+    delta[graph.start_states] = emit[0, graph.start_states]
+    back = np.zeros((T, len(graph.labels)), dtype=np.int32)
+    back[0] = np.arange(len(graph.labels))
+    for t in range(1, T):
+        cand = delta[graph.pred]                                 # (S, P)
+        arg = cand.argmax(axis=1)
+        back[t] = graph.pred[np.arange(len(graph.labels)), arg]
+        delta = cand[np.arange(len(graph.labels)), arg] + emit[t]
+    final = graph.final_states[np.argmax(delta[graph.final_states])]
+    if not np.isfinite(delta[final]):
+        return None
+    words, state = [None] * len(graph.slots), final
+    for t in range(T - 1, -1, -1):
+        slot, word = graph.slot_word[state]
+        if slot >= 0:
+            words[slot] = word
+        state = back[t, state]
+    return ' '.join(w for w in words if w)
 
 
 def constrained_decode(log_probs, length=None, beam_size=None):
@@ -134,34 +169,22 @@ def constrained_decode(log_probs, length=None, beam_size=None):
     """
     global _GRAPH
     if _GRAPH is None:
-        _GRAPH = _GridCTCGraph()
-    g = _GRAPH
-    lp = np.asarray(log_probs, dtype=np.float64)
-    if length is not None:
-        lp = lp[:length]
-    T = lp.shape[0]
-    if T == 0:
-        return ''
-    emit = lp[:, g.labels]                                   # (T, S)
-    delta = np.full(len(g.labels), -np.inf)
-    delta[g.start_states] = emit[0, g.start_states]
-    back = np.zeros((T, len(g.labels)), dtype=np.int32)
-    back[0] = np.arange(len(g.labels))
-    for t in range(1, T):
-        cand = delta[g.pred]                                 # (S, P)
-        arg = cand.argmax(axis=1)
-        back[t] = g.pred[np.arange(len(g.labels)), arg]
-        delta = cand[np.arange(len(g.labels)), arg] + emit[t]
-    final = g.final_states[np.argmax(delta[g.final_states])]
-    if not np.isfinite(delta[final]):
-        return greedy_decode(lp)
-    words, state = [None] * len(GRID_SLOTS), final
-    for t in range(T - 1, -1, -1):
-        slot, word = g.slot_word[state]
-        if slot >= 0:
-            words[slot] = word
-        state = back[t, state]
-    return ' '.join(w for w in words if w)
+        _GRAPH = _GridCTCGraph(GRID_SLOTS)
+    result = _viterbi_decode(log_probs, _GRAPH, length)
+    return result if result is not None else greedy_decode(log_probs, length)
+
+
+def lexicon_decode(log_probs, words, length=None, cache_key=None):
+    """Best CTC path restricted to one of `words` (a one-slot lexicon, e.g. LRW's 500-word
+    vocabulary) — the single-slot analogue of constrained_decode's GRID grammar. The graph is
+    built once per distinct `cache_key` (or `id(words)` if not given) and reused."""
+    key = cache_key if cache_key is not None else id(words)
+    graph = _LEXICON_GRAPHS.get(key)
+    if graph is None:
+        graph = _GridCTCGraph([list(words)])
+        _LEXICON_GRAPHS[key] = graph
+    result = _viterbi_decode(log_probs, graph, length)
+    return result if result is not None else greedy_decode(log_probs, length)
 
 
 # ------------------------------------------------------------------ error rates

@@ -223,15 +223,21 @@ class VisemePhonemeAdaptiveModel(nn.Module):
 
     # ------------------------------------------------------------------ inference
     def predict(self, frames, lengths=None, speaker_ids=None, quality=None):
-        from src.decoding import constrained_decode, greedy_decode
+        from src.decoding import constrained_decode, greedy_decode, lexicon_decode
         self.eval()
         with torch.no_grad():
             p = self.forward(frames, lengths=lengths, speaker_ids=speaker_ids, quality=quality)
             lp = p['ctc_log_probs'].cpu().numpy()
             lens = p['lengths'].cpu().tolist() if p['lengths'] is not None else [lp.shape[1]] * lp.shape[0]
+            if Config.DATASET == 'lrw':
+                from src.lrw_vocab import load_words
+                words = load_words()
+                constrained_text = [lexicon_decode(lp[i], words, lens[i], cache_key='lrw') for i in range(lp.shape[0])]
+            else:
+                constrained_text = [constrained_decode(lp[i], lens[i]) for i in range(lp.shape[0])]
             return {
                 'greedy_text': [greedy_decode(lp[i], lens[i]) for i in range(lp.shape[0])],
-                'constrained_text': [constrained_decode(lp[i], lens[i]) for i in range(lp.shape[0])],
+                'constrained_text': constrained_text,
                 'viseme_predictions': torch.argmax(p['viseme_logits'], dim=-1),
                 'phoneme_predictions': torch.argmax(p['phoneme_logits'], dim=-1),
                 'viseme_probabilities': F.softmax(p['viseme_logits'], dim=-1),
@@ -276,6 +282,12 @@ class ModelFactory:
         for key in ('PIXEL_MEAN', 'PIXEL_STD'):  # same input normalisation as in training
             if key in saved_config:
                 setattr(Config, key, saved_config[key])
+        # The vocabulary (and so the embedding/output layer sizes) depends on the dataset the
+        # checkpoint was trained on (GRID vs LRW) — must be restored before ModelFactory.create().
+        if saved_config.get('DATASET') and saved_config['DATASET'] != Config.DATASET:
+            print(f"[load_pretrained_model] Checkpoint was trained with dataset '{saved_config['DATASET']}'; "
+                  f"switching Config.set_dataset('{saved_config['DATASET']}') (was '{Config.DATASET}').")
+            Config.set_dataset(saved_config['DATASET'])
 
         model_config = dict(checkpoint.get('model_config') or {'model_type': checkpoint.get('model_type', 'full')})
         if model_type and model_type != model_config.get('model_type'):

@@ -52,7 +52,12 @@ md(r"""
 ## 1. Settings
 The only cell you normally edit. Speakers are space-separated (`s1 s2 s3`).
 
-- **Preprocessing:** `PREPROCESS_SPEAKERS` are cropped from the raw videos and archived to Drive. Speakers
+- **Dataset:** `DATASET = "grid"` (default) trains/evaluates on GRID as before. `"lrw"` switches to LRW
+  (Lip Reading in the Wild, 500 words) for the generalization result: cells 1-10 (GRID preprocessing) are
+  skipped, cell 11b stages the crops preprocessed elsewhere (`scripts/preprocess_lrw.py`) from `LRW_DRIVE_DIR`
+  on Drive, and `--train-subjects`/`--val-subjects`/`--test-subjects` are ignored (LRW's splits are fixed,
+  not speakers).
+- **Preprocessing (GRID only):** `PREPROCESS_SPEAKERS` are cropped from the raw videos and archived to Drive. Speakers
   whose archive already exists on Drive are skipped. Crop settings define `PREPROCESS_TAG`, so changing them
   writes to a new folder instead of mixing crop styles.
 - **Training:** set `RUN_TRAINING = True` to train/evaluate. The train/val/test speakers must already be
@@ -81,7 +86,16 @@ BRANCH = "training-v2"  #@param {type:"string"}
 RAW_DATA_DIR = "/content/drive/MyDrive/Training_Artifacts"  #@param {type:"string"}
 OUTPUT_DIR = "/content/drive/MyDrive/Lipreading_advanced_preprocessing"  #@param {type:"string"}
 
-# ---- Preprocessing ----
+# ---- Dataset ----
+DATASET = "grid"  #@param ["grid", "lrw"]
+# "lrw": LRW (Lip Reading in the Wild) generalization test. Preprocessed on another machine with
+# scripts/preprocess_lrw.py (dlib needs a GUI-less build that is awkward on Colab for 500 words'
+# worth of videos) and uploaded to Drive; this notebook only stages and trains/evaluates on it.
+# Folder: <LRW_DRIVE_DIR>/<split>/<word>/<utt>.npy(+.meta.npz), or <split>.tar.gz archives (as
+# written by scripts/preprocess_lrw.py --backup-dir).
+LRW_DRIVE_DIR = f"{OUTPUT_DIR}/lrw_preprocessed"  #@param {type:"string"}
+
+# ---- Preprocessing (GRID only; skipped when DATASET == "lrw") ----
 GRID_ALL = " ".join(f"s{i}" for i in range(1, 35) if i != 21)   # s21 was never released
 RUN_PREPROCESSING = False  #@param {type:"boolean"}
 PREPROCESS_SPEAKERS = GRID_ALL  #@param {type:"raw"}
@@ -120,12 +134,14 @@ ABLATION_TRAIN_SPEAKERS = "s3 s4 s5 s6 s7 s8 s9 s10"  #@param {type:"string"}
 ABLATION_EPOCHS = 15  #@param {type:"integer"}
 
 # ---- Derived paths (no need to edit) ----
+RUN_PREPROCESSING = RUN_PREPROCESSING and DATASET == "grid"  # LRW is preprocessed elsewhere (see Settings)
 PREPROCESS_TAG = f"{CROP_MODE}_scale{CROP_SCALE}_{STORED_SIZE}px"
 REPO_DIR = "/content/Lipreading_Viseme_New"
 LOCAL_DATA = "/content/data"                       # fast local working copy
 VIDEO_DIR = f"{LOCAL_DATA}/videos"
 ALIGN_DIR = f"{LOCAL_DATA}/alignments"
 NPY_DIR = f"{LOCAL_DATA}/preprocessed_lips"
+LRW_LOCAL_DIR = f"{LOCAL_DATA}/lrw_preprocessed"
 DRIVE_PREPROCESSED = f"{OUTPUT_DIR}/preprocessed/{PREPROCESS_TAG}"
 DRIVE_ALIGNMENTS = f"{OUTPUT_DIR}/alignments"
 SINGLE_RUN = RUN_TRAINING and TRAINING_MODE == "single"
@@ -139,10 +155,15 @@ LANDMARK_FILE = f"{REPO_DIR}/shape_predictor_68_face_landmarks.dat"
 
 split = lambda s: s.split()
 PREP_SPK, TRAIN_SPK, VAL_SPK, TEST_SPK = map(split, (PREPROCESS_SPEAKERS, TRAIN_SPEAKERS, VAL_SPEAKERS, TEST_SPEAKERS))
-MODEL_SPK = sorted(set(TRAIN_SPK + VAL_SPK + TEST_SPK), key=lambda s: int(s[1:])) if RUN_TRAINING else []
-print("Preprocessing tag :", PREPROCESS_TAG)
-print("Preprocess        :", PREP_SPK if RUN_PREPROCESSING else "skipped")
-print("Train/val/test    :", (TRAIN_SPK, VAL_SPK, TEST_SPK) if RUN_TRAINING else "skipped")
+# GRID speaker list that must have local crops before training (src.lrw_data.LRWDataset finds its
+# own samples directly under LRW_LOCAL_DIR, with no per-speaker concept, so this stays empty for LRW)
+MODEL_SPK = (sorted(set(TRAIN_SPK + VAL_SPK + TEST_SPK), key=lambda s: int(s[1:]))
+            if RUN_TRAINING and DATASET == "grid" else [])
+print("Dataset           :", DATASET)
+print("Preprocessing tag :", PREPROCESS_TAG if DATASET == "grid" else "n/a (lrw)")
+print("Preprocess        :", (PREP_SPK if RUN_PREPROCESSING else "skipped") if DATASET == "grid" else "n/a (lrw)")
+print("Train/val/test    :", (TRAIN_SPK, VAL_SPK, TEST_SPK) if RUN_TRAINING and DATASET == "grid" else
+      ("lrw train/val/test splits" if RUN_TRAINING else "skipped"))
 print("Training mode     :", TRAINING_MODE if RUN_TRAINING else "off",
       f"(preset {ABLATION_PRESET}, {NUM_EPOCHS} epochs)" if ABLATION_RUN else "")
 print("Run folder        :", RUN_DIR)
@@ -437,6 +458,43 @@ if not MODEL_SPK:
     print("Training is off, nothing to restore.")
 ''')
 
+# --------------------------------------------------------------------------------------- LRW data
+md(r"""
+## 11b. LRW data (DATASET == "lrw")
+Only runs when `DATASET = "lrw"`. Stages the LRW crops preprocessed on another machine
+(`scripts/preprocess_lrw.py`) from `LRW_DRIVE_DIR` on Drive to the local disk, extracting
+`<split>.tar.gz` archives when present (the format `--backup-dir` writes), otherwise copying the
+`<split>/<word>/` folders directly. Skipped (and harmless) when `DATASET == "grid"`.
+""")
+code(r'''
+if DATASET == "lrw":
+    os.makedirs(LRW_LOCAL_DIR, exist_ok=True)
+    for lrw_split in ("train", "val", "test"):
+        local_split = f"{LRW_LOCAL_DIR}/{lrw_split}"
+        if os.path.isdir(local_split) and os.listdir(local_split):
+            print(f"{lrw_split}: already on local disk, skipping")
+            continue
+        archive = f"{LRW_DRIVE_DIR}/{lrw_split}.tar.gz"
+        drive_split = f"{LRW_DRIVE_DIR}/{lrw_split}"
+        if os.path.exists(archive):
+            with tarfile.open(archive, "r:gz") as tar:
+                _safe_extract_tar(tar, LRW_LOCAL_DIR)
+            print(f"{lrw_split}: extracted from {archive}")
+        elif os.path.isdir(drive_split):
+            shutil.copytree(drive_split, local_split)
+            print(f"{lrw_split}: copied from {drive_split}")
+        else:
+            print(f"{lrw_split}: not found on Drive at {archive} or {drive_split} - skipping "
+                  f"(preprocess it first with scripts/preprocess_lrw.py)")
+    manifest_path = f"{LRW_DRIVE_DIR}/manifest.json"
+    if os.path.exists(manifest_path):
+        shutil.copy(manifest_path, f"{LRW_LOCAL_DIR}/manifest.json")
+    n_words = len(set(p.name for p in Path(LRW_LOCAL_DIR).glob("*/*"))) if os.path.isdir(LRW_LOCAL_DIR) else 0
+    print(f"LRW local data ready: {LRW_LOCAL_DIR} ({n_words} distinct word folders across splits)")
+else:
+    print("DATASET is \"grid\" - nothing to do here.")
+''')
+
 # --------------------------------------------------------------------------------------- dataset check
 md(r"""
 ## 12. Dataset check
@@ -444,9 +502,11 @@ Runs `main.py analyze`: number of utterances per split, the tensor shapes the mo
 viseme distribution of one training batch. A quick way to catch missing or mismatched data before training.
 """)
 code(r'''
-COMMON = (f"--data-dir {LOCAL_DATA} --train-subjects {TRAIN_SPEAKERS} --val-subjects {VAL_SPEAKERS} "
-          f"--test-subjects {TEST_SPEAKERS} --batch-size {BATCH_SIZE} --num-workers {NUM_WORKERS} "
-          f"--seed {SEED} --min-detected-ratio {MIN_DETECTED_RATIO}")
+COMMON = (f"--data-dir {LOCAL_DATA} --dataset {DATASET} --train-subjects {TRAIN_SPEAKERS} "
+          f"--val-subjects {VAL_SPEAKERS} --test-subjects {TEST_SPEAKERS} --batch-size {BATCH_SIZE} "
+          f"--num-workers {NUM_WORKERS} --seed {SEED} --min-detected-ratio {MIN_DETECTED_RATIO}")
+if DATASET == "lrw":
+    COMMON += f" --lrw-dir {LRW_LOCAL_DIR}"
 if RUN_TRAINING:
     run(f"python main.py analyze {COMMON}")
 else:
@@ -587,8 +647,10 @@ code(r'''
 best = f"{RUN_DIR}/best_model.pth"
 if SINGLE_RUN and os.path.exists(best):
     eval_dir = f"{RUN_DIR}/evaluation"
-    base = (f"python main.py evaluate --data-dir {LOCAL_DATA} --test-subjects {TEST_SPEAKERS} "
+    base = (f"python main.py evaluate --data-dir {LOCAL_DATA} --dataset {DATASET} --test-subjects {TEST_SPEAKERS} "
             f"--batch-size {BATCH_SIZE} --num-workers {NUM_WORKERS} --checkpoint-path {best} --results-dir {eval_dir}")
+    if DATASET == "lrw":
+        base += f" --lrw-dir {LRW_LOCAL_DIR}"
     run(base)
     if CORRUPT_RATIO > 0:
         run(f"{base} --corrupt-ratio {CORRUPT_RATIO}")
@@ -620,8 +682,9 @@ weights.
 """)
 code(r'''
 if SINGLE_RUN and os.path.exists(best):
-    run(f"python main.py inference --data-dir {LOCAL_DATA} --test-subjects {TEST_SPEAKERS} "
-        f"--checkpoint-path {best} --demo-samples {DEMO_SAMPLES} --batch-size {BATCH_SIZE}")
+    lrw_flag = f" --lrw-dir {LRW_LOCAL_DIR}" if DATASET == "lrw" else ""
+    run(f"python main.py inference --data-dir {LOCAL_DATA} --dataset {DATASET} --test-subjects {TEST_SPEAKERS}"
+        f"{lrw_flag} --checkpoint-path {best} --demo-samples {DEMO_SAMPLES} --batch-size {BATCH_SIZE}")
 else:
     print("No trained model.")
 ''')

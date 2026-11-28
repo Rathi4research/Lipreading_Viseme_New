@@ -15,7 +15,7 @@ import torch
 
 from src.config import Config
 from src.decoding import (GRID_SLOTS, SLOT_NAMES, char_errors, constrained_decode, greedy_decode,
-                          word_errors)
+                          lexicon_decode, word_errors)
 from src.viseme_mapping import viseme_mapper
 
 SILENCE_VISEME = viseme_mapper.get_viseme('sil')
@@ -187,6 +187,37 @@ class GateMeter:
         return out
 
 
+class WordHomopheneMeter:
+    """LRW analogue of SentenceMeter's letter-slot homophene analysis: accuracy on words whose
+    phoneme sequence maps to an identical viseme sequence as another word in the vocabulary (so
+    they are indistinguishable from the lips alone), vs the remaining distinct words."""
+
+    def __init__(self, homophene_groups):
+        self.word_to_group = {w: tuple(g) for g in homophene_groups for w in g}
+        self.c = defaultdict(int)
+
+    def update(self, refs, hyps):
+        for ref, hyp in zip(refs, hyps):
+            true_word = ref.split()[0] if ref else ref
+            pred_word = hyp.split()[0] if hyp else None
+            group = self.word_to_group.get(true_word)
+            kind = 'homophene' if group else 'distinct'
+            self.c[f'{kind}_n'] += 1
+            self.c[f'{kind}_ok'] += pred_word == true_word
+            if group and pred_word != true_word and pred_word in group:
+                self.c['within_group_confusions'] += 1
+
+    def results(self):
+        c = self.c
+        return {
+            'accuracy': _ratio(c['homophene_ok'] + c['distinct_ok'], c['homophene_n'] + c['distinct_n']),
+            'homophene_word_accuracy': _ratio(c['homophene_ok'], c['homophene_n']),
+            'distinct_word_accuracy': _ratio(c['distinct_ok'], c['distinct_n']),
+            'homophene_words': c['homophene_n'],
+            'within_group_confusion_rate': _ratio(c['within_group_confusions'], c['homophene_n']),
+        }
+
+
 def batch_to_device(batch, device):
     return {
         'frames': batch['frames'].to(device, non_blocking=True),
@@ -208,10 +239,18 @@ def run_evaluation(model, loader, device, full=False, amp=False, max_examples=20
     """Evaluate a model on a loader.
 
     full=False: losses, frame metrics and greedy-decoding error rates (cheap; used every epoch).
-    full=True: additionally grammar-constrained decoding, gate analysis, frame-level confusion
-    matrices and example predictions.
+    full=True: additionally constrained decoding (GRID grammar, or the LRW 500-word lexicon when
+    Config.DATASET == 'lrw'), gate analysis, frame-level confusion matrices, example predictions,
+    and a homophene analysis (GRID letters, or LRW words sharing a viseme sequence).
     """
     model.eval()
+    is_lrw = Config.DATASET == 'lrw'
+    lrw_words = homophene = None
+    if is_lrw and full:
+        from src.lrw_vocab import homophene_groups, load_words
+        lrw_words = load_words()
+        homophene = WordHomopheneMeter(homophene_groups())
+
     loss_sums, loss_n = defaultdict(float), 0
     frames, greedy, constrained, gates = FrameMeter(), SentenceMeter(), SentenceMeter(), GateMeter()
     examples = []
@@ -234,8 +273,13 @@ def run_evaluation(model, loader, device, full=False, amp=False, max_examples=20
             hyp_g = [greedy_decode(lp[i], lens[i]) for i in range(len(lens))]
             greedy.update(batch['sentences'], hyp_g)
             if full:
-                hyp_c = [constrained_decode(lp[i], lens[i]) for i in range(len(lens))]
+                if is_lrw:
+                    hyp_c = [lexicon_decode(lp[i], lrw_words, lens[i], cache_key='lrw') for i in range(len(lens))]
+                else:
+                    hyp_c = [constrained_decode(lp[i], lens[i]) for i in range(len(lens))]
                 constrained.update(batch['sentences'], hyp_c)
+                if homophene is not None:
+                    homophene.update(batch['sentences'], hyp_c)
                 gates.update(p, d['targets']['visemes'], batch['ambiguity_scores'], d['quality'])
                 for i in range(len(lens)):
                     if len(examples) < max_examples:
@@ -247,7 +291,9 @@ def run_evaluation(model, loader, device, full=False, amp=False, max_examples=20
               'frame': frames.results(), 'greedy': greedy.results()}
     if full:
         result.update({'constrained': constrained.results(), 'gate': gates.results(), 'examples': examples,
-                       'homophene_groups': HOMOPHENE_GROUPS})
+                       'homophene_groups': HOMOPHENE_GROUPS if not is_lrw else None})
+        if homophene is not None:
+            result['word_homophene'] = homophene.results()
         result['_viseme_cm'] = frames.viseme_cm
         result['_phoneme_cm'] = frames.phoneme_cm
     return result

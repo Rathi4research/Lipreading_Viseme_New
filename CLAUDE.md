@@ -58,7 +58,8 @@ python test.py <checkpoint.pth> <file.npy|video> [speaker]
 Runtime flags on `main.py` (all modes): `--device auto|cuda|mps|cpu` (auto = cuda > mps > cpu),
 `--data-dir`, `--frame-size` (model input, default 88), `--no-augment`, `--num-workers` (default 2 on
 CUDA, else 0), `--max-samples-per-subject`, `--batch-size`, `--learning-rate`, `--seed`, `--no-amp`,
-`--min-detected-ratio`; model (train): `--model-type`, `--seq-model bilstm|transformer|hybrid|conformer`,
+`--min-detected-ratio`, `--dataset grid|lrw` (default `grid`; see Generalization (LRW) below), `--lrw-dir`;
+model (train): `--model-type`, `--seq-model bilstm|transformer|hybrid|conformer`,
 `--visual-pool avg|flatten`, `--gate ambiguity|entropy|learned|hard|intrinsic-extrinsic`; evaluate:
 `--corrupt-ratio`, `--results-dir`. Checkpoint location for `train`: `Config.CHECKPOINT_DIR` (Google Drive on Colab) by
 default, `--local-checkpoints` for `./checkpoints`, or `--checkpoint-dir PATH`. The trainer writes
@@ -150,3 +151,45 @@ metrics, commit and arguments). `src/evaluator.py` (`main.py evaluate`): report,
 All tunable constants live in `src/config.py`'s `Config` class (class attributes). `main.py` mutates
 `Config` from CLI flags before building datasets/models, so code reads `Config` at call/construction
 time rather than capturing values at import time.
+
+## Generalization (LRW)
+
+`--dataset lrw` runs the same model/training/evaluation code on LRW (Lip Reading in the Wild, 500
+words) instead of GRID, as an in-the-wild generalization test. `Config.set_dataset()` (called from
+`main.py`, never reassign `Config.VOCABULARY`/`VOCAB_SIZE`/`SEQUENCE_LENGTH` directly) swaps the
+vocabulary (500 LRW words + `'sil'`, from `data/lrw_words.txt`) and sequence length (29 frames; every
+LRW clip is exactly that long). `ModelFactory.load_pretrained_model` restores the dataset from the
+checkpoint before rebuilding the model, so `evaluate`/`inference` need no `--dataset` flag of their own.
+
+- **Preprocessing** (run once, on a machine with the raw LRW videos — not necessarily Colab):
+  `scripts/preprocess_lrw.py --lrw-dir <lipread_mp4 root> --output-dir data/lrw_preprocessed`. Same
+  aligned-crop recipe as `scripts/preprocess.py` (dlib landmarks, interpolation, smoothing, eye-line
+  alignment), output `<output-dir>/<split>/<word>/<utt>.npy(+.meta.npz)`. Subsamples clips per word with
+  a fixed seed (200 train / 10 val / all 50 test by default) and writes the choice to `manifest.json`.
+  `scripts/build_lrw_vocab.py --lrw-dir <...>` (re)builds `data/lrw_words.txt` from the dataset's word
+  folders and checks CMU-dictionary coverage (currently all 500 words are covered, so there is no manual
+  pronunciation table).
+- **Vocabulary / phonemes** (`src/lrw_vocab.py`): words come from `data/lrw_words.txt`; phonemes from the
+  CMU Pronouncing Dictionary (`cmudict` package), first pronunciation, stress digits stripped, already in
+  `Config.PHONEMES`' alphabet. `homophene_groups()` finds LRW words that map to an identical viseme
+  sequence (34 groups / 74 of the 500 words, e.g. `million`/`billion`) — the LRW analogue of the GRID
+  letter homophene groups.
+- **Dataset** (`src/lrw_data.py` `LRWDataset`): same batch shape as `GRIDDataset`, so the trainer/losses/
+  metrics run unchanged. Per-frame phoneme/viseme/word labels spread the word's phonemes evenly across a
+  window centred in the clip, sized from the LRW `.txt` file's `Duration:` line (saved into `.meta.npz` as
+  `word_duration` at preprocessing time — training never reads the raw LRW videos/`.txt` files again).
+  LRW has no speaker identity: every clip's `subject` is the constant `'lrw'`, which falls back to the
+  language model's "unknown speaker" embedding like an unseen GRID speaker. `--train-subjects`/
+  `--val-subjects`/`--test-subjects` are ignored (LRW's train/val/test are the dataset's own fixed splits,
+  not speakers); `--max-samples-per-subject` is reused as a per-word clip cap.
+- **Decoding**: `src/decoding.lexicon_decode` is the one-slot analogue of `constrained_decode`'s GRID
+  grammar Viterbi — exact best path restricted to one of the 500 words (`_GridCTCGraph` is shared,
+  parameterized by `slots`, GRID's 6 or LRW's 1).
+- **Metrics**: `SentenceMeter`'s WER/CER/sentence accuracy work unchanged (a one-word "sentence"); its
+  GRID-specific slot/letter fields are meaningless for LRW (zero, not an error). `src/metrics.py`'s
+  `WordHomopheneMeter` is the LRW equivalent of the letter-slot homophene analysis, reported in
+  `test_results.json`/`evaluation_results.json` as `word_homophene` (present only when `Config.DATASET
+  == 'lrw'`).
+- **Colab**: the notebook's `DATASET` setting (`"grid"`/`"lrw"`); `"lrw"` skips the GRID preprocessing
+  cells and stages crops from `LRW_DRIVE_DIR` on Drive (uploaded there after running
+  `scripts/preprocess_lrw.py` elsewhere) instead.
