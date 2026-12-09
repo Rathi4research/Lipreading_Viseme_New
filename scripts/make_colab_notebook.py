@@ -80,7 +80,7 @@ The only cell you normally edit. Speakers are space-separated (`s1 s2 s3`).
 code(r'''
 # ---- Code ----
 REPO_URL = "https://github.com/Rathi4research/Lipreading_Viseme_New.git"  #@param {type:"string"}
-BRANCH = "training-v2"  #@param {type:"string"}
+BRANCH = "lrw-generalization"  #@param {type:"string"}
 
 # ---- Google Drive ----
 RAW_DATA_DIR = "/content/drive/MyDrive/Training_Artifacts"  #@param {type:"string"}
