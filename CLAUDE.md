@@ -190,6 +190,15 @@ checkpoint before rebuilding the model, so `evaluate`/`inference` need no `--dat
   `WordHomopheneMeter` is the LRW equivalent of the letter-slot homophene analysis, reported in
   `test_results.json`/`evaluation_results.json` as `word_homophene` (present only when `Config.DATASET
   == 'lrw'`).
+- **Per-clip results and analysis**: for LRW, `run_evaluation(full=True)` also returns `clips`, one compact
+  list per test clip `[utterance id, reference word, lexicon-decoded word, greedy text, number of unreliable
+  frames, mean gate language weight]`, saved in `test_results.json`/`evaluation_results*.json`.
+  `scripts/analyze_lrw.py --run clean=<json> --run corrupt0.3=<json> [--run <label>=<json> ...] --out-dir <dir>`
+  turns those into paper tables (headline accuracy with Wilson CIs, homophene vs distinct words with the
+  uniform-guess-within-group reference, accuracy and gate weight by unreliable-frame bucket, gate table,
+  McNemar paired tests against the first run, per-word and confusion tables) plus two figures. The notebook's
+  evaluation cell runs it automatically for `DATASET = "lrw"`. JSONs written before `clips` existed still get the
+  headline and homophene tables.
 - **Colab**: the notebook's `DATASET` setting (`"grid"`/`"lrw"`); `"lrw"` skips the GRID preprocessing
   cells and stages crops from `LRW_DRIVE_DIR` on Drive (uploaded there after running
   `scripts/preprocess_lrw.py` elsewhere) instead.

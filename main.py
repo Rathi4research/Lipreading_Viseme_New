@@ -171,7 +171,9 @@ def evaluate_model(args):
     evaluator.save_plots(os.path.join(out_dir, 'plots'))
     evaluator.save_json(os.path.join(out_dir, f'evaluation_results{suffix}.json'),
                         extra={'checkpoint': args.checkpoint_path, 'test_subjects': args.test_subjects,
-                               'corrupt_ratio': args.corrupt_ratio})
+                               'corrupt_ratio': args.corrupt_ratio,
+                               'epoch': torch.load(args.checkpoint_path, map_location='cpu',
+                                                   weights_only=False).get('epoch', -1) + 1})
     evaluator.generate_report(os.path.join(out_dir, f'evaluation_report{suffix}.txt'))
     logger.info("Evaluation completed!")
 

@@ -638,7 +638,9 @@ md(r"""
 Runs `main.py evaluate` on `best_model.pth` (the model settings are read from the checkpoint) and writes the
 report, JSON and confusion matrices to `runs/<RUN_NAME>/evaluation/`. It reports word / character error rate
 for greedy and GRID-grammar-constrained decoding, per-slot accuracy, the letter-slot homophene analysis
-(letters that look identical on the lips, e.g. b/p) and the mean fusion-gate weights by frame type.
+(letters that look identical on the lips, e.g. b/p) and the mean fusion-gate weights by frame type. For
+`DATASET = "lrw"` it reports word accuracy (500-word lexicon decoding) and the homophene-word analysis, then
+runs `scripts/analyze_lrw.py` to write paper-ready tables and figures to `runs/<RUN_NAME>/analysis/`.
 
 If `CORRUPT_RATIO` > 0, the evaluation is repeated with about that share of every test clip's frames replaced
 and flagged as unreliable - the controlled robustness test for the intrinsic-extrinsic gate.
@@ -658,13 +660,29 @@ if SINGLE_RUN and os.path.exists(best):
     for name in sorted(os.listdir(eval_dir)):
         if name.startswith("evaluation_results") and name.endswith(".json"):
             r = json.load(open(f"{eval_dir}/{name}"))
-            rows[name[len("evaluation_results"):-5] or "clean"] = {
-                "greedy WER": r["greedy"]["wer"], "greedy CER": r["greedy"]["cer"],
-                "constrained WER": r["constrained"]["wer"], "constrained CER": r["constrained"]["cer"],
-                "letter acc": r["constrained"]["letter_slot"]["accuracy"],
-                "homophene-letter acc": r["constrained"]["letter_slot"]["homophene_letter_accuracy"],
-                "speech phoneme acc": r["frame"]["speech_phoneme_accuracy"]}
+            label = name[len("evaluation_results"):-5].lstrip("_") or "clean"
+            if DATASET == "lrw":
+                wh = r.get("word_homophene") or {}
+                rows[label] = {
+                    "word acc (lexicon)": r["constrained"]["sentence_accuracy"],
+                    "word acc (greedy)": r["greedy"]["sentence_accuracy"], "greedy CER": r["greedy"]["cer"],
+                    "homophene-word acc": wh.get("homophene_word_accuracy"),
+                    "distinct-word acc": wh.get("distinct_word_accuracy"),
+                    "speech phoneme acc": r["frame"]["speech_phoneme_accuracy"]}
+            else:
+                rows[label] = {
+                    "greedy WER": r["greedy"]["wer"], "greedy CER": r["greedy"]["cer"],
+                    "constrained WER": r["constrained"]["wer"], "constrained CER": r["constrained"]["cer"],
+                    "letter acc": r["constrained"]["letter_slot"]["accuracy"],
+                    "homophene-letter acc": r["constrained"]["letter_slot"]["homophene_letter_accuracy"],
+                    "speech phoneme acc": r["frame"]["speech_phoneme_accuracy"]}
     display(pd.DataFrame(rows).T.round(4))
+    if DATASET == "lrw":
+        # paper tables + figures: homophene words, accuracy by frame reliability, gate, confusions
+        runs = " ".join(f"--run {label}={eval_dir}/evaluation_results{'' if label == 'clean' else '_' + label}.json"
+                        for label in rows)
+        run(f"python scripts/analyze_lrw.py {runs} --out-dir {RUN_DIR}/analysis")
+        print(f"Tables and figures: {RUN_DIR}/analysis/ (lrw_results.md, lrw_unreliable_buckets.png, lrw_homophene.png)")
     from IPython.display import Image
     for png in ("viseme_confusion_matrix.png", "phoneme_confusion_matrix.png"):
         if os.path.exists(f"{eval_dir}/plots/{png}"):

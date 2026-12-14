@@ -235,6 +235,24 @@ def autocast_context(device, enabled):
     return contextlib.nullcontext()
 
 
+def _lrw_clip_records(batch, predictions, hyp_constrained, hyp_greedy):
+    """Per-clip LRW results for post-hoc analysis (scripts/analyze_lrw.py): one compact list per clip
+    [utterance id, reference word, lexicon-decoded word, greedy text, number of unreliable frames
+    (missed face detection / time-masked), mean language weight of the fusion gate (None without a soft gate)]."""
+    lengths = batch['lengths']
+    quality = batch['quality'].cpu()[..., 0] > 0
+    valid = torch.arange(quality.shape[1]).unsqueeze(0) < lengths.cpu().unsqueeze(1)
+    n_unreliable = (quality & valid).sum(1).tolist()
+    fw = predictions.get('fusion_weights')
+    lang_w = [None] * len(lengths)
+    if fw is not None:
+        w = torch.stack([f[..., 1] for f in fw]).mean(0).float().cpu()
+        lang_w = [round(float(w[i][valid[i]].mean()), 4) for i in range(len(lengths))]
+    first = lambda text: text.split()[0] if text else ''
+    return [[batch['utterance_ids'][i], first(batch['sentences'][i]), first(hyp_constrained[i]),
+             hyp_greedy[i], n_unreliable[i], lang_w[i]] for i in range(len(lengths))]
+
+
 def run_evaluation(model, loader, device, full=False, amp=False, max_examples=20, progress=None):
     """Evaluate a model on a loader.
 
@@ -253,7 +271,7 @@ def run_evaluation(model, loader, device, full=False, amp=False, max_examples=20
 
     loss_sums, loss_n = defaultdict(float), 0
     frames, greedy, constrained, gates = FrameMeter(), SentenceMeter(), SentenceMeter(), GateMeter()
-    examples = []
+    examples, clips = [], []
     iterator = progress(loader) if progress else loader
     with torch.no_grad():
         for batch in iterator:
@@ -281,6 +299,8 @@ def run_evaluation(model, loader, device, full=False, amp=False, max_examples=20
                 if homophene is not None:
                     homophene.update(batch['sentences'], hyp_c)
                 gates.update(p, d['targets']['visemes'], batch['ambiguity_scores'], d['quality'])
+                if is_lrw:
+                    clips.extend(_lrw_clip_records(batch, p, hyp_c, hyp_g))
                 for i in range(len(lens)):
                     if len(examples) < max_examples:
                         examples.append({'subject': batch['subjects'][i], 'utterance': batch['utterance_ids'][i],
@@ -294,6 +314,7 @@ def run_evaluation(model, loader, device, full=False, amp=False, max_examples=20
                        'homophene_groups': HOMOPHENE_GROUPS if not is_lrw else None})
         if homophene is not None:
             result['word_homophene'] = homophene.results()
+            result['clips'] = clips
         result['_viseme_cm'] = frames.viseme_cm
         result['_phoneme_cm'] = frames.phoneme_cm
     return result
