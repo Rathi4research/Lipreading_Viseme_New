@@ -212,7 +212,11 @@ class VisemePhonemeAdaptiveModel(nn.Module):
             valid = (visemes >= 0).float()
             reg = 0.0
             for fw in predictions['fusion_weights']:
-                ent = -(fw * torch.log(fw + 1e-8)).sum(-1)
+                # fp32 and clamped: under fp16 autocast a saturated gate (weight exactly 0 or 1) made
+                # `fw * log(fw + 1e-8)` evaluate 0 * -inf = NaN (1e-8 underflows to 0 in fp16), and this
+                # very regulariser pushes the gate towards saturation
+                fw = fw.float()
+                ent = -(fw * torch.log(fw.clamp_min(1e-8))).sum(-1)
                 reg = reg + (ent * valid).sum() / valid.sum().clamp_min(1.0)
             losses['fusion_reg'] = reg / len(predictions['fusion_weights'])
 

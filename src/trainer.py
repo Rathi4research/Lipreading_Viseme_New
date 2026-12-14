@@ -91,9 +91,13 @@ class LipReadingTrainer:
         logger.info(f"Checkpoints and metrics will be written to: {os.path.abspath(self.checkpoint_dir)}")
 
     # ------------------------------------------------------------------ epochs
+    # A few non-finite batches are tolerated (the step is skipped); this many in a row means the run
+    # has diverged, so stop instead of burning GPU hours on NaNs
+    MAX_CONSECUTIVE_NONFINITE = 50
+
     def train_epoch(self):
         self.model.train()
-        sums, n = {k: 0.0 for k in self.LOSS_KEYS}, 0
+        sums, n, skipped, consecutive = {k: 0.0 for k in self.LOSS_KEYS}, 0, 0, 0
         progress_bar = tqdm(self.train_loader, desc=f"Epoch {self.epoch + 1}")
         for batch_idx, batch in enumerate(progress_bar):
             d = batch_to_device(batch, Config.DEVICE)
@@ -104,6 +108,22 @@ class LipReadingTrainer:
                 losses = self.model.compute_loss(predictions, d['targets'])
 
             self.optimizer.zero_grad(set_to_none=True)
+            bad = [k for k, v in losses.items() if not torch.isfinite(v.detach()).all()]
+            if bad:
+                skipped += 1
+                consecutive += 1
+                if skipped <= 5 or skipped % 100 == 0:
+                    logger.warning(f"Epoch {self.epoch + 1} batch {batch_idx}: non-finite loss term(s) "
+                                   f"{bad}; skipping this step ({skipped} skipped so far this epoch)")
+                if consecutive >= self.MAX_CONSECUTIVE_NONFINITE:
+                    raise RuntimeError(
+                        f"Training diverged: {consecutive} consecutive non-finite batches (epoch "
+                        f"{self.epoch + 1}, batch {batch_idx}, terms {bad}). Not saving a checkpoint; "
+                        f"last_model.pth from the previous epoch is still intact.")
+                self.scheduler.step()
+                continue
+            consecutive = 0
+
             self.scaler.scale(losses['total_loss']).backward()
             self.scaler.unscale_(self.optimizer)
             torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=Config.GRAD_CLIP_NORM)
@@ -112,7 +132,7 @@ class LipReadingTrainer:
             self.scheduler.step()
 
             for k, v in losses.items():
-                sums[k] += float(v)
+                sums[k] += float(v.detach())
             n += 1
             progress_bar.set_postfix({'loss': f"{float(losses['total_loss']):.3f}",
                                       'ctc': f"{float(losses['ctc_loss']):.3f}",
@@ -123,6 +143,14 @@ class LipReadingTrainer:
                     self.writer.add_scalar(f'Train/{k}', float(v), step)
                 self.writer.add_scalar('Train/lr', self.optimizer.param_groups[0]['lr'], step)
 
+        if skipped:
+            logger.warning(f"Epoch {self.epoch + 1}: skipped {skipped} of {skipped + n} batches with non-finite loss")
+        if n == 0:
+            raise RuntimeError(f"Epoch {self.epoch + 1}: every batch had a non-finite loss")
+        bad_params = [name for name, p in self.model.named_parameters() if not torch.isfinite(p).all()]
+        if bad_params:
+            raise RuntimeError(f"Non-finite weights after epoch {self.epoch + 1} (e.g. {bad_params[:3]}); "
+                               f"not saving a checkpoint, last_model.pth from the previous epoch is intact.")
         avg = {k: v / max(n, 1) for k, v in sums.items() if v or k in ('total_loss', 'ctc_loss')}
         self.train_losses.append(avg['total_loss'])
         return avg
@@ -170,7 +198,9 @@ class LipReadingTrainer:
             logger.info(f"Epoch {epoch + 1} - Training Loss: {train_losses['total_loss']:.4f} "
                         f"(ctc {train_losses['ctc_loss']:.4f})")
             val = self.validate_epoch()
-
+            if not math.isfinite(val['losses']['total_loss']):
+                raise RuntimeError(f"Non-finite validation loss after epoch {epoch + 1}; stopping without "
+                                   f"overwriting last_model.pth (the previous epoch's checkpoint is intact).")
             key = self._selection_key(val)
             improved = key < self.best_key
             row = {'epoch': epoch + 1, 'lr': self.optimizer.param_groups[0]['lr'],
