@@ -119,6 +119,8 @@ def main():
     words = args.words or sorted(d.name for d in lrw_root.iterdir() if d.is_dir())
     per_word = {'train': args.train_per_word, 'val': args.val_per_word, 'test': args.test_per_word}
     out_root.mkdir(parents=True, exist_ok=True)
+    if args.backup_dir:
+        os.makedirs(args.backup_dir, exist_ok=True)
 
     manifest_path = out_root / 'manifest.json'
     manifest = json.load(open(manifest_path)) if manifest_path.exists() else {}
