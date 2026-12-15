@@ -46,6 +46,9 @@ class LipReadingEvaluator:
         if r['gate']:
             print("Gate, mean language weight: " + ", ".join(
                 f"{k} {v['mean_language_weight']:.3f} (n={v['frames']})" for k, v in r['gate'].items()))
+            if all('mean_effective_language_weight' in v for v in r['gate'].values()):
+                print("Gate, effective (scale-attention-weighted) language weight: " + ", ".join(
+                    f"{k} {v['mean_effective_language_weight']:.3f}" for k, v in r['gate'].items()))
         print(f"{'=' * 70}\n")
         return r
 
@@ -124,10 +127,12 @@ class LipReadingEvaluator:
                   "Phoneme accuracy within viseme class: " + ", ".join(
                       f"{k} {v['phoneme_accuracy']:.3f}" for k, v in f['phoneme_accuracy_within_viseme_class'].items())]
         if r['gate']:
-            lines += ["", "FUSION GATE (mean language-model weight)", "-" * 40]
+            lines += ["", "FUSION GATE (mean language-model weight; effective = weighted by the scale attention)", "-" * 40]
             for k, v in r['gate'].items():
                 extra = "".join(f", {e} {v[e]:.3f}" for e in ('mean_intrinsic_logit', 'mean_extrinsic_logit') if e in v)
-                lines.append(f"{k:22s} {v['mean_language_weight']:.3f} (frames {v['frames']}{extra})")
+                eff = (f", effective {v['mean_effective_language_weight']:.3f}"
+                       if 'mean_effective_language_weight' in v else '')
+                lines.append(f"{k:22s} {v['mean_language_weight']:.3f} (frames {v['frames']}{eff}{extra})")
         lines += ["", "EXAMPLES (reference | greedy | constrained)", "-" * 40]
         lines += [f"{e['reference']} | {e['greedy']} | {e['constrained']}" for e in r['examples'][:10]]
         lines.append("=" * 78)

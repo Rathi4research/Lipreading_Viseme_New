@@ -52,6 +52,10 @@ def mcnemar_p(b, c):
     return math.erfc(math.sqrt(chi2 / 2))
 
 
+def fmt_p(p):
+    return '<1e-6' if p < 1e-6 else f"{p:.3g}"
+
+
 def pct(x, digits=2):
     return 'n/a' if x is None or (isinstance(x, float) and math.isnan(x)) else f"{100 * x:.{digits}f}%"
 
@@ -161,7 +165,9 @@ def unreliable_section(runs):
 
 def gate_section(runs):
     lines = ["Frame-level mean language weight by frame type (ambiguous = viseme shared by several phonemes; "
-             "unreliable = missed detection / masked).", "",
+             "unreliable = missed detection / masked). 'avg' is the plain mean of the four temporal scales' gate "
+             "weights; 'eff' weights each scale by the learned scale attention (what the model actually applies; "
+             "only in JSONs written by the current code).", "",
              "| run | " + " | ".join(GATE_ORDER) + " |", "|---|" + "---|" * len(GATE_ORDER)]
     any_row = False
     for r in runs:
@@ -169,8 +175,14 @@ def gate_section(runs):
         if not g:
             continue
         any_row = True
-        lines.append(f"| {r['_label']} | " + " | ".join(
-            f"{g[k]['mean_language_weight']:.3f} (n={g[k]['frames']})" if k in g else 'n/a' for k in GATE_ORDER) + " |")
+
+        def cell(k):
+            if k not in g:
+                return 'n/a'
+            eff = g[k].get('mean_effective_language_weight')
+            return (f"avg {g[k]['mean_language_weight']:.3f}" + (f" / eff {eff:.3f}" if eff is not None else '')
+                    + f" (n={g[k]['frames']})")
+        lines.append(f"| {r['_label']} | " + " | ".join(cell(k) for k in GATE_ORDER) + " |")
     return lines if any_row else ["No gate analysis in these JSONs."]
 
 
@@ -196,7 +208,7 @@ def paired_section(runs):
         c = sum(other[u] and not base[u] for u in common)
         n = len(common)
         lines.append(f"| {r['_label']} | {n} | {pct(o / n)} | {pct(a / n)} | {100 * (o - a) / n:+.2f} pts | "
-                     f"{b} | {c} | {mcnemar_p(b, c):.3g} |")
+                     f"{b} | {c} | {fmt_p(mcnemar_p(b, c))} |")
     return lines
 
 

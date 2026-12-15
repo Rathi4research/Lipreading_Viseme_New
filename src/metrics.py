@@ -147,7 +147,10 @@ class SentenceMeter:
 
 
 class GateMeter:
-    """Mean language-model weight of the fusion gate by frame type."""
+    """Mean language-model weight of the fusion gate by frame type: `mean_language_weight` is the plain
+    average of the four temporal scales' gate weights; `mean_effective_language_weight` weights each scale
+    by the learned scale attention, i.e. the weight the model actually applies (the two differ a lot when
+    the scale attention concentrates on one scale)."""
 
     CATEGORIES = ('clear_reliable', 'ambiguous_reliable', 'clear_unreliable', 'ambiguous_unreliable')
 
@@ -159,7 +162,11 @@ class GateMeter:
         fw = predictions.get('fusion_weights')
         if fw is None:
             return
-        w_lang = torch.stack([f[..., 1] for f in fw]).mean(0).float().cpu()
+        per_scale = torch.stack([f[..., 1] for f in fw]).float().cpu()          # (scales, B, T)
+        w_lang = per_scale.mean(0)                                              # unweighted mean over scales
+        # what the model actually uses: each scale's weight, mixed by the learned scale attention
+        att = predictions.get('scale_attention')
+        effective = None if att is None else (att.squeeze(-1).float().cpu().permute(2, 0, 1) * per_scale).sum(0)
         valid = (visemes >= 0).cpu()
         ambiguous = (gt_ambiguity.cpu() > Config.AMBIGUITY_THRESHOLD)
         unreliable = (quality.cpu()[..., 0] > 0)
@@ -169,6 +176,8 @@ class GateMeter:
             mask = mask & valid
             self.n[name] += int(mask.sum())
             self.sum[name] += float(w_lang[mask].sum())
+            if effective is not None:
+                self.sum[f'{name}_effective'] += float(effective[mask].sum())
             for k, v in extra.items():
                 if v is not None:
                     self.sum[f'{name}_{k}'] += float(v.float().cpu()[mask].sum())
@@ -180,6 +189,8 @@ class GateMeter:
         for name in self.CATEGORIES:
             n = self.n[name]
             entry = {'frames': n, 'mean_language_weight': _ratio(self.sum[name], n)}
+            if f'{name}_effective' in self.sum:
+                entry['mean_effective_language_weight'] = _ratio(self.sum[f'{name}_effective'], n)
             for k in ('intrinsic_logit', 'extrinsic_logit'):
                 if f'{name}_{k}' in self.sum:
                     entry[f'mean_{k}'] = _ratio(self.sum[f'{name}_{k}'], n)

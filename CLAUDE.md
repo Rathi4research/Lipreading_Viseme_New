@@ -199,6 +199,12 @@ checkpoint before rebuilding the model, so `evaluate`/`inference` need no `--dat
   McNemar paired tests against the first run, per-word and confusion tables) plus two figures. The notebook's
   evaluation cell runs it automatically for `DATASET = "lrw"`. JSONs written before `clips` existed still get the
   headline and homophene tables.
+- **Gate diagnostics**: `GateMeter` reports `mean_language_weight` (plain mean of the four temporal scales' gate
+  weights) and `mean_effective_language_weight` (each scale weighted by the learned scale attention, i.e. what the
+  model applies). The two can differ completely: the LRW run's scale attention put 100% on scale 1 (language weight
+  0.094) while the plain mean read 0.523 for every frame type. `scripts/diagnose_gate.py --checkpoint-path <ckpt>
+  [--lrw-dir ... | --data-dir ... --test-subjects ...]` prints per-scale weights/logits, saturation, scale attention
+  and correlations with ambiguity/unreliability for clean and corrupted clips.
 - **Colab**: the notebook's `DATASET` setting (`"grid"`/`"lrw"`); `"lrw"` skips the GRID preprocessing
   cells and stages crops from `LRW_DRIVE_DIR` on Drive (uploaded there after running
   `scripts/preprocess_lrw.py` elsewhere) instead.
