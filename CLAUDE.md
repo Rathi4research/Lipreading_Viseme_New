@@ -190,6 +190,10 @@ checkpoint before rebuilding the model, so `evaluate`/`inference` need no `--dat
   `WordHomopheneMeter` is the LRW equivalent of the letter-slot homophene analysis, reported in
   `test_results.json`/`evaluation_results.json` as `word_homophene` (present only when `Config.DATASET
   == 'lrw'`).
+- **Top-1 / top-5**: the model is a CTC character model, so LRW top-k ranks all 500 words by CTC likelihood
+  (`src/decoding.lexicon_ctc_scores`, summed over alignments; `WordTopKMeter` in `src/metrics.py`). Results are
+  in `word_topk` of the evaluation JSON, and each per-clip record ends with the reference word's rank (1 = best).
+  Top-1 agrees with the Viterbi `lexicon_decode` accuracy to within about 0.2 points (99.3% per-clip agreement).
 - **Per-clip results and analysis**: for LRW, `run_evaluation(full=True)` also returns `clips`, one compact
   list per test clip `[utterance id, reference word, lexicon-decoded word, greedy text, number of unreliable
   frames, mean gate language weight]`, saved in `test_results.json`/`evaluation_results*.json`.

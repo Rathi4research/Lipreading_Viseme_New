@@ -14,7 +14,7 @@ import numpy as np
 import torch
 
 from src.config import Config
-from src.decoding import (GRID_SLOTS, SLOT_NAMES, char_errors, constrained_decode, greedy_decode,
+from src.decoding import (lexicon_ctc_scores, GRID_SLOTS, SLOT_NAMES, char_errors, constrained_decode, greedy_decode,
                           lexicon_decode, word_errors)
 from src.viseme_mapping import viseme_mapper
 
@@ -229,6 +229,36 @@ class WordHomopheneMeter:
         }
 
 
+class WordTopKMeter:
+    """Top-k word accuracy for LRW: rank all lexicon words by CTC likelihood and check where the reference falls
+    (the usual LRW top-1 / top-5 protocol; the model is a CTC character model, not a 500-way classifier)."""
+
+    KS = (1, 5)
+
+    def __init__(self, words):
+        self.index = {w: i for i, w in enumerate(words)}
+        self.hits = defaultdict(int)
+        self.n = 0
+        self.ranks = []
+
+    def update(self, scores, refs):
+        """scores: (B, W) negative log-likelihoods; refs: reference sentences (one word each)."""
+        order = scores.argsort(dim=1)                                           # best word first
+        for i, ref in enumerate(refs):
+            target = self.index.get(ref.split()[0] if ref else ref)
+            rank = int((order[i] == target).nonzero()[0, 0]) + 1 if target is not None else len(self.index) + 1
+            self.ranks.append(rank)
+            self.n += 1
+            for k in self.KS:
+                self.hits[k] += rank <= k
+        return self.ranks[-len(refs):]
+
+    def results(self):
+        out = {f'top{k}': _ratio(self.hits[k], self.n) for k in self.KS}
+        out['clips'] = self.n
+        return out
+
+
 def batch_to_device(batch, device):
     return {
         'frames': batch['frames'].to(device, non_blocking=True),
@@ -246,10 +276,11 @@ def autocast_context(device, enabled):
     return contextlib.nullcontext()
 
 
-def _lrw_clip_records(batch, predictions, hyp_constrained, hyp_greedy):
+def _lrw_clip_records(batch, predictions, hyp_constrained, hyp_greedy, ranks=None):
     """Per-clip LRW results for post-hoc analysis (scripts/analyze_lrw.py): one compact list per clip
     [utterance id, reference word, lexicon-decoded word, greedy text, number of unreliable frames
-    (missed face detection / time-masked), mean language weight of the fusion gate (None without a soft gate)]."""
+    (missed face detection / time-masked), mean language weight of the fusion gate (None without a soft gate),
+    rank of the reference word among the 500 by CTC likelihood (1 = best)]."""
     lengths = batch['lengths']
     quality = batch['quality'].cpu()[..., 0] > 0
     valid = torch.arange(quality.shape[1]).unsqueeze(0) < lengths.cpu().unsqueeze(1)
@@ -261,7 +292,8 @@ def _lrw_clip_records(batch, predictions, hyp_constrained, hyp_greedy):
         lang_w = [round(float(w[i][valid[i]].mean()), 4) for i in range(len(lengths))]
     first = lambda text: text.split()[0] if text else ''
     return [[batch['utterance_ids'][i], first(batch['sentences'][i]), first(hyp_constrained[i]),
-             hyp_greedy[i], n_unreliable[i], lang_w[i]] for i in range(len(lengths))]
+             hyp_greedy[i], n_unreliable[i], lang_w[i], None if ranks is None else ranks[i]]
+            for i in range(len(lengths))]
 
 
 def run_evaluation(model, loader, device, full=False, amp=False, max_examples=20, progress=None):
@@ -274,11 +306,12 @@ def run_evaluation(model, loader, device, full=False, amp=False, max_examples=20
     """
     model.eval()
     is_lrw = Config.DATASET == 'lrw'
-    lrw_words = homophene = None
+    lrw_words = homophene = topk = None
     if is_lrw and full:
         from src.lrw_vocab import homophene_groups, load_words
         lrw_words = load_words()
         homophene = WordHomopheneMeter(homophene_groups())
+        topk = WordTopKMeter(lrw_words)
 
     loss_sums, loss_n = defaultdict(float), 0
     frames, greedy, constrained, gates = FrameMeter(), SentenceMeter(), SentenceMeter(), GateMeter()
@@ -311,7 +344,9 @@ def run_evaluation(model, loader, device, full=False, amp=False, max_examples=20
                     homophene.update(batch['sentences'], hyp_c)
                 gates.update(p, d['targets']['visemes'], batch['ambiguity_scores'], d['quality'])
                 if is_lrw:
-                    clips.extend(_lrw_clip_records(batch, p, hyp_c, hyp_g))
+                    ranks = topk.update(lexicon_ctc_scores(p['ctc_log_probs'], lens, lrw_words, cache_key='lrw'),
+                                        batch['sentences'])
+                    clips.extend(_lrw_clip_records(batch, p, hyp_c, hyp_g, ranks))
                 for i in range(len(lens)):
                     if len(examples) < max_examples:
                         examples.append({'subject': batch['subjects'][i], 'utterance': batch['utterance_ids'][i],
@@ -325,6 +360,7 @@ def run_evaluation(model, loader, device, full=False, amp=False, max_examples=20
                        'homophene_groups': HOMOPHENE_GROUPS if not is_lrw else None})
         if homophene is not None:
             result['word_homophene'] = homophene.results()
+            result['word_topk'] = topk.results()
             result['clips'] = clips
         result['_viseme_cm'] = frames.viseme_cm
         result['_phoneme_cm'] = frames.phoneme_cm

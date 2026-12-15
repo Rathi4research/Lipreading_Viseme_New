@@ -73,7 +73,8 @@ def load_run(label, path):
     clips = r.get('clips')
     r['_clips'] = None
     if clips:
-        r['_clips'] = [dict(utt=c[0], ref=c[1], hyp=c[2], greedy=c[3], unreliable=c[4], lang_w=c[5]) for c in clips]
+        r['_clips'] = [dict(utt=c[0], ref=c[1], hyp=c[2], greedy=c[3], unreliable=c[4], lang_w=c[5],
+                            rank=c[6] if len(c) > 6 else None) for c in clips]
     return r
 
 
@@ -85,15 +86,28 @@ def word_accuracy(run):
 
 
 # --------------------------------------------------------------------------- sections
+def topk_counts(run, k):
+    """(hits, total) for the reference word being among the k best by CTC likelihood, or (None, None)."""
+    clips = run['_clips']
+    if clips is None or any(c['rank'] is None for c in clips):
+        return None, None
+    return sum(c['rank'] <= k for c in clips), len(clips)
+
+
 def main_table(runs):
-    lines = ["| run | clips | word acc, lexicon decode (95% CI) | word acc, greedy | CER (greedy) | "
-             "homophene words | distinct words | within-group confusion | checkpoint epoch |",
-             "|---|---|---|---|---|---|---|---|---|"]
+    lines = ["Top-1 / top-5 rank all 500 words by CTC likelihood (the usual LRW protocol); 'lexicon decode' is the "
+             "single best alignment restricted to the lexicon (what the earlier tables used).", "",
+             "| run | clips | top-1 (95% CI) | top-5 (95% CI) | lexicon decode | greedy | CER (greedy) | "
+             "homophene words | distinct words | within-group confusion | epoch |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in runs:
         k, n = word_accuracy(r)
         wh = r.get('word_homophene') or {}
+        k1, n1 = topk_counts(r, 1)
+        k5, n5 = topk_counts(r, 5)
         lines.append(
             f"| {r['_label']} | {n if n else 'n/a'} | "
+            f"{acc_ci(k1, n1) if n1 else 'n/a'} | {acc_ci(k5, n5) if n5 else 'n/a'} | "
             f"{acc_ci(k, n) if n else pct(r['constrained']['sentence_accuracy'])} | "
             f"{pct(r['greedy']['sentence_accuracy'])} | {pct(r['greedy']['cer'])} | "
             f"{pct(wh.get('homophene_word_accuracy'))} (n={wh.get('homophene_words', 'n/a')}) | "
@@ -209,6 +223,21 @@ def paired_section(runs):
         n = len(common)
         lines.append(f"| {r['_label']} | {n} | {pct(o / n)} | {pct(a / n)} | {100 * (o - a) / n:+.2f} pts | "
                      f"{b} | {c} | {fmt_p(mcnemar_p(b, c))} |")
+    ranked = [r for r in runs[1:] if r['_clips'] is not None and all(c['rank'] is not None for c in r['_clips'])]
+    if ranked and all(c['rank'] is not None for c in main['_clips']):
+        for k in (1, 5):
+            base_k = {c['utt']: c['rank'] <= k for c in main['_clips']}
+            lines += ["", f"Paired top-{k} (CTC-likelihood ranking) against **{ref}**:", "",
+                      f"| run | paired clips | top-{k} (this run) | top-{k} ({ref}) | difference | p |", "|---|---|---|---|---|---|"]
+            for r in ranked:
+                other = {c['utt']: c['rank'] <= k for c in r['_clips']}
+                common = [u for u in base_k if u in other]
+                a, o = sum(base_k[u] for u in common), sum(other[u] for u in common)
+                b = sum(base_k[u] and not other[u] for u in common)
+                c = sum(other[u] and not base_k[u] for u in common)
+                n = len(common)
+                lines.append(f"| {r['_label']} | {n} | {pct(o / n)} | {pct(a / n)} | {100 * (o - a) / n:+.2f} pts | "
+                             f"{fmt_p(mcnemar_p(b, c))} |")
     return lines
 
 

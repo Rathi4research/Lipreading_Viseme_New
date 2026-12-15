@@ -187,6 +187,43 @@ def lexicon_decode(log_probs, words, length=None, cache_key=None):
     return result if result is not None else greedy_decode(log_probs, length)
 
 
+_LEXICON_TARGETS = {}
+
+
+def lexicon_ctc_scores(log_probs, lengths, words, cache_key=None):
+    """CTC negative log-likelihood of every lexicon word for every clip (lower = better): the ranking behind
+    top-k word accuracy. Unlike `lexicon_decode` (best single alignment) this sums over all alignments.
+
+    log_probs: (B, T, C) log-softmax output; lengths: (B,) real clip lengths; words: list of W strings.
+    Returns a (B, W) float tensor on the CPU; impossible alignments (clip too short for a word) get a large
+    finite value instead of inf.
+    """
+    import torch
+    import torch.nn.functional as F
+    from src.config import Config
+
+    key = cache_key if cache_key is not None else id(words)
+    cached = _LEXICON_TARGETS.get(key)
+    if cached is None:
+        encoded = [text_to_indices(w) for w in words]
+        width = max(len(e) for e in encoded)
+        targets = torch.zeros(len(words), width, dtype=torch.long)
+        for i, e in enumerate(encoded):
+            targets[i, :len(e)] = torch.tensor(e)
+        cached = _LEXICON_TARGETS[key] = (targets, torch.tensor([len(e) for e in encoded]))
+    targets, target_lengths = cached
+
+    log_probs = log_probs.float().cpu()
+    B, T, C = log_probs.shape
+    W = len(words)
+    lengths = torch.as_tensor(lengths).cpu()
+    expanded = log_probs.repeat_interleave(W, dim=0).transpose(0, 1)          # (T, B*W, C), clip-major
+    losses = F.ctc_loss(expanded, targets.repeat(B, 1), lengths.repeat_interleave(W),
+                        target_lengths.repeat(B), blank=Config.CTC_BLANK, reduction='none', zero_infinity=False)
+    losses = torch.nan_to_num(losses, nan=1e6, posinf=1e6)
+    return losses.view(B, W).clamp(max=1e6)
+
+
 # ------------------------------------------------------------------ error rates
 def edit_distance(ref, hyp):
     """Levenshtein distance between two sequences."""

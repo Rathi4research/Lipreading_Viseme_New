@@ -666,6 +666,8 @@ if SINGLE_RUN and os.path.exists(best):
                 rows[label] = {
                     "word acc (lexicon)": r["constrained"]["sentence_accuracy"],
                     "word acc (greedy)": r["greedy"]["sentence_accuracy"], "greedy CER": r["greedy"]["cer"],
+                    "top-1 (CTC rank)": (r.get("word_topk") or {}).get("top1"),
+                    "top-5 (CTC rank)": (r.get("word_topk") or {}).get("top5"),
                     "homophene-word acc": wh.get("homophene_word_accuracy"),
                     "distinct-word acc": wh.get("distinct_word_accuracy"),
                     "speech phoneme acc": r["frame"]["speech_phoneme_accuracy"]}

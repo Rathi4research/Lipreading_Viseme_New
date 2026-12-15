@@ -32,6 +32,10 @@ class LipReadingEvaluator:
         print(f"\n{'=' * 70}\nEVALUATION SUMMARY\n{'=' * 70}")
         print(f"Greedy      WER {g['wer']:.4f}  CER {g['cer']:.4f}  sentence acc {g['sentence_accuracy']:.4f}")
         print(f"Constrained WER {c['wer']:.4f}  CER {c['cer']:.4f}  sentence acc {c['sentence_accuracy']:.4f}")
+        if r.get('word_topk'):
+            tk = r['word_topk']
+            print(f"LRW word accuracy by CTC-likelihood ranking over the 500 words: top-1 {tk['top1']:.4f}, "
+                  f"top-5 {tk['top5']:.4f} ({tk['clips']} clips)")
         if r.get('word_homophene'):
             wh = r['word_homophene']
             print(f"Word homophenes (constrained): overall acc {wh['accuracy']:.4f} | homophene words "
@@ -110,6 +114,10 @@ class LipReadingEvaluator:
                           "Letter pair confusion: " + ", ".join(f"{k} {v:.3f} (n={ls['pair_counts'][k]})"
                                                                 for k, v in ls['pair_confusion_rate'].items())]
             lines.append("")
+        if r.get('word_topk') is not None:
+            tk = r['word_topk']
+            lines.append(f"Word ranking by CTC likelihood over the 500 words: top-1 {tk['top1']:.4f}, top-5 {tk['top5']:.4f} "
+                         f"({tk['clips']} clips)")
         if r.get('word_homophene') is not None:
             wh = r['word_homophene']
             lines.append(f"Word homophenes (constrained, 500-word lexicon decode): accuracy {wh['accuracy']:.4f}; "
