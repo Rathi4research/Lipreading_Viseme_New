@@ -296,6 +296,15 @@ def _lrw_clip_records(batch, predictions, hyp_constrained, hyp_greedy, ranks=Non
             for i in range(len(lengths))]
 
 
+def _grid_clip_records(batch, predictions, hyp_constrained, hyp_greedy):
+    """Per-utterance GRID results for paired comparisons between runs (scripts/compare_grid.py):
+    [subject/utterance id, reference sentence, constrained decode, greedy decode, number of unreliable frames,
+    mean language weight of the gate (None without a soft gate)]."""
+    recs = _lrw_clip_records(batch, predictions, hyp_constrained, hyp_greedy)
+    return [[f"{batch['subjects'][i]}/{batch['utterance_ids'][i]}", batch['sentences'][i], hyp_constrained[i],
+             hyp_greedy[i], r[4], r[5]] for i, r in enumerate(recs)]
+
+
 def run_evaluation(model, loader, device, full=False, amp=False, max_examples=20, progress=None):
     """Evaluate a model on a loader.
 
@@ -343,6 +352,8 @@ def run_evaluation(model, loader, device, full=False, amp=False, max_examples=20
                 if homophene is not None:
                     homophene.update(batch['sentences'], hyp_c)
                 gates.update(p, d['targets']['visemes'], batch['ambiguity_scores'], d['quality'])
+                if not is_lrw:
+                    clips.extend(_grid_clip_records(batch, p, hyp_c, hyp_g))
                 if is_lrw:
                     ranks = topk.update(lexicon_ctc_scores(p['ctc_log_probs'], lens, lrw_words, cache_key='lrw'),
                                         batch['sentences'])
@@ -361,7 +372,7 @@ def run_evaluation(model, loader, device, full=False, amp=False, max_examples=20
         if homophene is not None:
             result['word_homophene'] = homophene.results()
             result['word_topk'] = topk.results()
-            result['clips'] = clips
+        result['clips'] = clips
         result['_viseme_cm'] = frames.viseme_cm
         result['_phoneme_cm'] = frames.phoneme_cm
     return result

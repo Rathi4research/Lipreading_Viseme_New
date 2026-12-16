@@ -194,6 +194,10 @@ checkpoint before rebuilding the model, so `evaluate`/`inference` need no `--dat
   (`src/decoding.lexicon_ctc_scores`, summed over alignments; `WordTopKMeter` in `src/metrics.py`). Results are
   in `word_topk` of the evaluation JSON, and each per-clip record ends with the reference word's rank (1 = best).
   Top-1 agrees with the Viterbi `lexicon_decode` accuracy to within about 0.2 points (99.3% per-clip agreement).
+- **GRID per-utterance results**: `run_evaluation(full=True)` also returns `clips` for GRID, one list per utterance
+  `[subject/utterance id, reference, constrained decode, greedy decode, unreliable frames, mean gate language weight]`.
+  `scripts/compare_grid.py --run <label>=<json> ...` compares runs on the same utterances (WER/CER with a paired
+  bootstrap over utterances, McNemar test on sentence accuracy); the first run is the reference.
 - **Per-clip results and analysis**: for LRW, `run_evaluation(full=True)` also returns `clips`, one compact
   list per test clip `[utterance id, reference word, lexicon-decoded word, greedy text, number of unreliable
   frames, mean gate language weight]`, saved in `test_results.json`/`evaluation_results*.json`.
