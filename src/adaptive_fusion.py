@@ -35,6 +35,7 @@ class AdaptiveFusionModule(nn.Module):
         if gate not in GATES:
             raise ValueError(f"gate must be one of {GATES}, got {gate!r}")
         self.gate = gate
+        self.fixed_weight = None   # analysis only (scripts/gate_control.py): replace the per-frame gate by a constant
         self.visual_projection = nn.Linear(visual_dim, fusion_dim)
         self.language_projection = nn.Linear(language_dim, fusion_dim)
         self.visual_attention = nn.MultiheadAttention(fusion_dim, num_heads=8, dropout=Config.DROPOUT_RATE,
@@ -75,6 +76,8 @@ class AdaptiveFusionModule(nn.Module):
                 logit = intrinsic + extrinsic
                 extras = {'intrinsic_logit': intrinsic.squeeze(-1), 'extrinsic_logit': extrinsic.squeeze(-1)}
             w_lang = torch.sigmoid(logit)
+        if self.fixed_weight is not None:
+            w_lang = torch.full_like(w_lang, float(self.fixed_weight))
 
         weights = torch.cat([1 - w_lang, w_lang], dim=-1)
         fused = self.fusion_network(torch.cat([v * (1 - w_lang), l * w_lang], dim=-1))

@@ -198,6 +198,11 @@ checkpoint before rebuilding the model, so `evaluate`/`inference` need no `--dat
   `[subject/utterance id, reference, constrained decode, greedy decode, unreliable frames, mean gate language weight]`.
   `scripts/compare_grid.py --run <label>=<json> ...` compares runs on the same utterances (WER/CER with a paired
   bootstrap over utterances, McNemar test on sentence accuracy); the first run is the reference.
+- **Fixed-weight gate control**: `scripts/gate_control.py --checkpoint-path <full ckpt> ...` evaluates one checkpoint with
+  the trained gate, with each temporal scale's gate weight replaced by its clean-set mean (`mean-fixed`), and with the
+  language weight forced to 0 / 1 (`AdaptiveFusionModule.fixed_weight`, analysis only; off by default), then runs the
+  paired GRID comparison. Result for the 29-speaker model: `mean-fixed` equals the trained gate (12.56% vs 12.59% WER,
+  McNemar p = 1; corrupted 20.26% vs 20.31%), while all-visual (22.0%) and all-language (27.9%) are much worse.
 - **Per-clip results and analysis**: for LRW, `run_evaluation(full=True)` also returns `clips`, one compact
   list per test clip `[utterance id, reference word, lexicon-decoded word, greedy text, number of unreliable
   frames, mean gate language weight]`, saved in `test_results.json`/`evaluation_results*.json`.
