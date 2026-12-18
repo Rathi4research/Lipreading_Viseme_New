@@ -203,6 +203,12 @@ checkpoint before rebuilding the model, so `evaluate`/`inference` need no `--dat
   language weight forced to 0 / 1 (`AdaptiveFusionModule.fixed_weight`, analysis only; off by default), then runs the
   paired GRID comparison. Result for the 29-speaker model: `mean-fixed` equals the trained gate (12.56% vs 12.59% WER,
   McNemar p = 1; corrupted 20.26% vs 20.31%), while all-visual (22.0%) and all-language (27.9%) are much worse.
+- **`--model-type visual_word`**: the visual-only model plus a per-frame word head (linear, on the sequence-encoder
+  output) trained with the full model's word loss (weight 0.25). It separates "word supervision" from "language pathway"
+  when comparing with `full`/`visual_only` (`visual_only` has no word loss).
+- **Scale-attention controls** (`scripts/gate_control.py --modes frozen-attn all-fixed`): `frozen-attn` keeps the gate but
+  replaces the scale attention by its clean-set mean (`MultiScaleAdaptiveFusion.fixed_attention`, analysis only);
+  `all-fixed` freezes both gate weights and scale attention.
 - **Per-clip results and analysis**: for LRW, `run_evaluation(full=True)` also returns `clips`, one compact
   list per test clip `[utterance id, reference word, lexicon-decoded word, greedy text, number of unreliable
   frames, mean gate language weight]`, saved in `test_results.json`/`evaluation_results*.json`.

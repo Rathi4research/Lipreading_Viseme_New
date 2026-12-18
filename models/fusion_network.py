@@ -10,7 +10,7 @@ from src.language_model import ContextualLanguageModel
 from src.adaptive_fusion import GATES, MultiScaleAdaptiveFusion, PriorGuidedPhonemeHead
 from src.viseme_mapping import viseme_mapper
 
-MODEL_TYPES = ('full', 'baseline', 'visual_only')
+MODEL_TYPES = ('full', 'baseline', 'visual_only', 'visual_word')
 SIL_VISEME = viseme_mapper.get_viseme('sil')
 SIL_PHONEME = Config.PHONEMES.index('sil')
 SIL_WORD = Config.VOCABULARY.index('sil')
@@ -31,6 +31,8 @@ class VisemePhonemeAdaptiveModel(nn.Module):
       full         visual + language features combined by the multi-scale gated fusion (--gate)
       baseline     visual + language features combined by a plain linear fusion
       visual_only  no language model
+      visual_word  visual_only plus a per-frame word head (linear, on the sequence-encoder output) trained with the
+                   same word loss as the full model: separates the word supervision from the language pathway
 
     Only frames, clip lengths, speaker ids and preprocessing frame-quality signals are inputs.
     The ambiguity score and the language model's soft-phoneme input come from the model's own
@@ -69,6 +71,9 @@ class VisemePhonemeAdaptiveModel(nn.Module):
             self.adaptive_fusion = MultiScaleAdaptiveFusion(H, H * 2, H, gate)
         elif model_type == 'baseline':
             self.static_fusion = nn.Sequential(nn.Linear(H * 3, H), nn.ReLU(), nn.Dropout(Config.DROPOUT_RATE))
+
+        if model_type == 'visual_word':
+            self.visual_word_head = nn.Linear(H, len(Config.VOCABULARY))
 
         self.viseme_classifier = nn.Linear(H, num_visemes)
         self.phoneme_head = PriorGuidedPhonemeHead(H, num_visemes, num_phonemes)
@@ -144,6 +149,8 @@ class VisemePhonemeAdaptiveModel(nn.Module):
             fused = self.static_fusion(torch.cat([sequence_hidden, language_features], dim=-1))
         else:
             fused = sequence_hidden
+            if self.model_type == 'visual_word':
+                word_logits = self.visual_word_head(sequence_hidden)
 
         viseme_logits = self.viseme_classifier(fused)
         phoneme_logits = self.phoneme_head(fused, viseme_logits)

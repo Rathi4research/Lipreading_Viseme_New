@@ -333,7 +333,7 @@ def main():
                         help='Spatial pooling at the end of the 3D CNN (training)')
     parser.add_argument('--gate', choices=['ambiguity', 'entropy', 'learned', 'hard', 'intrinsic-extrinsic'],
                         default=Config.GATE, help='Fusion gate for --model-type full (training)')
-    parser.add_argument('--model-type', choices=['full', 'baseline', 'visual_only'],
+    parser.add_argument('--model-type', choices=['full', 'baseline', 'visual_only', 'visual_word'],
                         default=None,
                         help="Model variant for training (default: full). For evaluate/inference "
                              "the type stored in the checkpoint is used.")

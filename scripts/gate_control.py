@@ -5,6 +5,8 @@ Evaluates one checkpoint (model_type=full) on the same utterances in several mod
   mean-fixed  every frame uses its temporal scale's mean gate weight, measured on the clean evaluation set
   all-visual  language weight 0 everywhere
   all-lang    language weight 1 everywhere
+  frozen-attn the gate stays live but the scale attention (which mixes the four temporal scales) is replaced by its mean
+  all-fixed   both the gate weights and the scale attention replaced by their means (a fully input-independent mixture)
 No training is involved. If `mean-fixed` scores the same as `gate` (a paired test, see below), the gate's frame-by-frame
 adaptation is not what produces the model's accuracy; the all-visual / all-lang rows show how much the language
 features matter at all. Results are written as evaluation JSONs (with per-utterance records) so that
@@ -43,8 +45,9 @@ def make_loader(args, corrupt_ratio):
 
 
 def measure_scale_means(model, loader, device):
-    """Mean language weight of each temporal scale over all valid frames of the loader."""
-    sums, n = None, 0
+    """Mean language weight and mean scale-attention weight of each temporal scale over all valid frames of the
+    loader. Returns (gate_means, attention_means), lists with one value per scale."""
+    sums, att_sums, n = None, None, 0
     model.eval()
     with torch.no_grad():
         for batch in loader:
@@ -53,15 +56,18 @@ def measure_scale_means(model, loader, device):
             p = model(frames, lengths=batch['lengths'].to(device), speaker_ids=sp, quality=batch['quality'].to(device))
             w = torch.stack([f[..., 1] for f in p['fusion_weights']], dim=-1).float().cpu()   # B, T, S
             valid = torch.arange(w.shape[1]).unsqueeze(0) < batch['lengths'].unsqueeze(1)
-            s = w[valid].sum(0)
+            a = p['scale_attention'].squeeze(-1).float().cpu()                                 # B, T, S
+            s, sa = w[valid].sum(0), a[valid].sum(0)
             sums = s if sums is None else sums + s
+            att_sums = sa if att_sums is None else att_sums + sa
             n += int(valid.sum())
-    return (sums / n).tolist()
+    return (sums / n).tolist(), (att_sums / n).tolist()
 
 
-def set_fixed(model, weights):
+def set_fixed(model, weights, attention=None):
     for m, w in zip(model.adaptive_fusion.fusion_modules, weights):
         m.fixed_weight = w
+    model.adaptive_fusion.fixed_attention = attention
 
 
 def main():
@@ -74,7 +80,7 @@ def main():
     ap.add_argument('--max-samples', type=int, default=None, help='cap per speaker (GRID) / per word (LRW)')
     ap.add_argument('--corrupt-ratio', type=float, nargs='*', default=[0.0, 0.3])
     ap.add_argument('--modes', nargs='+', default=['gate', 'mean-fixed', 'all-visual', 'all-lang'],
-                    choices=['gate', 'mean-fixed', 'all-visual', 'all-lang'],
+                    choices=['gate', 'mean-fixed', 'all-visual', 'all-lang', 'frozen-attn', 'all-fixed'],
                     help="which evaluations to run ('gate' = the trained gate, used as the reference)")
     ap.add_argument('--batch-size', type=int, default=16)
     ap.add_argument('--device', default='cpu')
@@ -88,17 +94,21 @@ def main():
     os.makedirs(args.out_dir, exist_ok=True)
     amp = Config.AMP and str(device).startswith('cuda')
 
-    means = measure_scale_means(model, make_loader(args, 0.0), device)
+    means, att_means = measure_scale_means(model, make_loader(args, 0.0), device)
     print(f"per-scale mean language weight on the clean set (scales {model.adaptive_fusion.scales}): "
           + ", ".join(f"{m:.3f}" for m in means))
-    all_modes = {'gate': None, 'mean-fixed': means, 'all-visual': [0.0] * len(means), 'all-lang': [1.0] * len(means)}
+    print("per-scale mean scale-attention weight: " + ", ".join(f"{m:.3f}" for m in att_means))
+    # name -> (per-scale gate weights or None for the live gate, scale-attention weights or None for the live attention)
+    all_modes = {'gate': (None, None), 'mean-fixed': (means, None), 'all-visual': ([0.0] * len(means), None),
+                 'all-lang': ([1.0] * len(means), None), 'frozen-attn': (None, att_means),
+                 'all-fixed': (means, att_means)}
     modes = {k: v for k, v in all_modes.items() if k in args.modes}
     written = {}
     for ratio in args.corrupt_ratio:
         loader = make_loader(args, ratio)
         tag = 'clean' if not ratio else f'corrupt{ratio:g}'
-        for name, weights in modes.items():
-            set_fixed(model, [None] * len(means) if weights is None else weights)
+        for name, (weights, attn) in modes.items():
+            set_fixed(model, [None] * len(means) if weights is None else weights, attn)
             r = run_evaluation(model, loader, device, full=True, amp=amp)
             r = {k: v for k, v in r.items() if not k.startswith('_')}
             path = os.path.join(args.out_dir, f'{name}_{tag}.json')
@@ -109,7 +119,7 @@ def main():
             head = (f"top-1 {r['word_topk']['top1']:.4f}" if r.get('word_topk') else
                     f"WER {c['wer']:.4f} CER {c['cer']:.4f} sentence acc {c['sentence_accuracy']:.4f}")
             print(f"[{tag:11s}] {name:11s} {head}", flush=True)
-        set_fixed(model, [None] * len(means))
+        set_fixed(model, [None] * len(means), None)
     print("\nPaired comparisons against the trained gate (GRID):")
     if Config.DATASET != 'lrw':
         here = os.path.dirname(os.path.abspath(__file__))

@@ -94,6 +94,7 @@ class MultiScaleAdaptiveFusion(nn.Module):
         self.scales = [1, 3, 5, 7]
         self.fusion_modules = nn.ModuleList([
             AdaptiveFusionModule(visual_dim, language_dim, fusion_dim, self.gate) for _ in self.scales])
+        self.fixed_attention = None   # analysis only (scripts/gate_control.py): constant scale-attention weights
         self.scale_attention = nn.Sequential(
             nn.Linear(len(self.scales) * fusion_dim, fusion_dim), nn.ReLU(),
             nn.Linear(fusion_dim, len(self.scales)), nn.Softmax(dim=-1))
@@ -121,6 +122,9 @@ class MultiScaleAdaptiveFusion(nn.Module):
             extras.append(ex)
 
         attention = self.scale_attention(torch.cat(outputs, dim=-1)).unsqueeze(-1)  # (B, T, S, 1)
+        if self.fixed_attention is not None:
+            attention = torch.as_tensor(self.fixed_attention, dtype=attention.dtype, device=attention.device
+                                        ).view(1, 1, -1, 1).expand_as(attention)
         fused = (torch.stack(outputs, dim=2) * attention).sum(dim=2)
         info = {'scale_outputs': outputs, 'scale_attention_weights': attention, 'fusion_weights': weights}
         if extras and extras[0]:
