@@ -6,6 +6,8 @@ Evaluates one checkpoint (model_type=full) on the same utterances in several mod
   all-visual  language weight 0 everywhere
   all-lang    language weight 1 everywhere
   frozen-attn the gate stays live but the scale attention (which mixes the four temporal scales) is replaced by its mean
+  shuffled-attn each clip gets the scale attention computed for another clip of its batch (same marginal distribution, no
+              link to its own input): separates "uses input-dependent attention" from "any change to the attention hurts"
   all-fixed   both the gate weights and the scale attention replaced by their means (a fully input-independent mixture)
 No training is involved. If `mean-fixed` scores the same as `gate` (a paired test, see below), the gate's frame-by-frame
 adaptation is not what produces the model's accuracy; the all-visual / all-lang rows show how much the language
@@ -80,7 +82,7 @@ def main():
     ap.add_argument('--max-samples', type=int, default=None, help='cap per speaker (GRID) / per word (LRW)')
     ap.add_argument('--corrupt-ratio', type=float, nargs='*', default=[0.0, 0.3])
     ap.add_argument('--modes', nargs='+', default=['gate', 'mean-fixed', 'all-visual', 'all-lang'],
-                    choices=['gate', 'mean-fixed', 'all-visual', 'all-lang', 'frozen-attn', 'all-fixed'],
+                    choices=['gate', 'mean-fixed', 'all-visual', 'all-lang', 'frozen-attn', 'all-fixed', 'shuffled-attn'],
                     help="which evaluations to run ('gate' = the trained gate, used as the reference)")
     ap.add_argument('--batch-size', type=int, default=16)
     ap.add_argument('--device', default='cpu')
@@ -101,7 +103,7 @@ def main():
     # name -> (per-scale gate weights or None for the live gate, scale-attention weights or None for the live attention)
     all_modes = {'gate': (None, None), 'mean-fixed': (means, None), 'all-visual': ([0.0] * len(means), None),
                  'all-lang': ([1.0] * len(means), None), 'frozen-attn': (None, att_means),
-                 'all-fixed': (means, att_means)}
+                 'all-fixed': (means, att_means), 'shuffled-attn': (None, 'shuffle')}
     modes = {k: v for k, v in all_modes.items() if k in args.modes}
     written = {}
     for ratio in args.corrupt_ratio:

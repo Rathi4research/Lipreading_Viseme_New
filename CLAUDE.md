@@ -208,7 +208,10 @@ checkpoint before rebuilding the model, so `evaluate`/`inference` need no `--dat
   when comparing with `full`/`visual_only` (`visual_only` has no word loss).
 - **Scale-attention controls** (`scripts/gate_control.py --modes frozen-attn all-fixed`): `frozen-attn` keeps the gate but
   replaces the scale attention by its clean-set mean (`MultiScaleAdaptiveFusion.fixed_attention`, analysis only);
-  `all-fixed` freezes both gate weights and scale attention.
+  `all-fixed` freezes both gate weights and scale attention; `shuffled-attn` gives each clip the attention computed for
+  another clip of its batch (same distribution, no link to its own input). Results (8-speaker seeds 1, entropy seeds 1-2 and
+  the 29-speaker model): freezing the attention costs +6.9 to +20.0 WER points and shuffling +9.1 to +14.1, versus ~0 for
+  freezing the gate weights; the seed-2 intrinsic-extrinsic model learned a constant attention and is unaffected.
 - **Per-clip results and analysis**: for LRW, `run_evaluation(full=True)` also returns `clips`, one compact
   list per test clip `[utterance id, reference word, lexicon-decoded word, greedy text, number of unreliable
   frames, mean gate language weight]`, saved in `test_results.json`/`evaluation_results*.json`.

@@ -122,7 +122,11 @@ class MultiScaleAdaptiveFusion(nn.Module):
             extras.append(ex)
 
         attention = self.scale_attention(torch.cat(outputs, dim=-1)).unsqueeze(-1)  # (B, T, S, 1)
-        if self.fixed_attention is not None:
+        if isinstance(self.fixed_attention, str) and self.fixed_attention == 'shuffle':
+            # analysis only: each clip uses the attention computed for the next clip of the batch at the same frame
+            # positions (same distribution, no link to its own input)
+            attention = attention.roll(1, dims=0)
+        elif self.fixed_attention is not None:
             attention = torch.as_tensor(self.fixed_attention, dtype=attention.dtype, device=attention.device
                                         ).view(1, 1, -1, 1).expand_as(attention)
         fused = (torch.stack(outputs, dim=2) * attention).sum(dim=2)
