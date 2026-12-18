@@ -73,6 +73,9 @@ def main():
     ap.add_argument('--lrw-dir', default=None)
     ap.add_argument('--max-samples', type=int, default=None, help='cap per speaker (GRID) / per word (LRW)')
     ap.add_argument('--corrupt-ratio', type=float, nargs='*', default=[0.0, 0.3])
+    ap.add_argument('--modes', nargs='+', default=['gate', 'mean-fixed', 'all-visual', 'all-lang'],
+                    choices=['gate', 'mean-fixed', 'all-visual', 'all-lang'],
+                    help="which evaluations to run ('gate' = the trained gate, used as the reference)")
     ap.add_argument('--batch-size', type=int, default=16)
     ap.add_argument('--device', default='cpu')
     args = ap.parse_args()
@@ -88,7 +91,8 @@ def main():
     means = measure_scale_means(model, make_loader(args, 0.0), device)
     print(f"per-scale mean language weight on the clean set (scales {model.adaptive_fusion.scales}): "
           + ", ".join(f"{m:.3f}" for m in means))
-    modes = {'gate': None, 'mean-fixed': means, 'all-visual': [0.0] * len(means), 'all-lang': [1.0] * len(means)}
+    all_modes = {'gate': None, 'mean-fixed': means, 'all-visual': [0.0] * len(means), 'all-lang': [1.0] * len(means)}
+    modes = {k: v for k, v in all_modes.items() if k in args.modes}
     written = {}
     for ratio in args.corrupt_ratio:
         loader = make_loader(args, ratio)
