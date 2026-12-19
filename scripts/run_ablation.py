@@ -26,6 +26,10 @@ import sys
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MODEL_TYPES = ('full', 'baseline', 'visual_only', 'visual_word')
+SEQ_MODELS = ('bilstm', 'transformer', 'hybrid', 'conformer')
+VISUAL_POOLS = ('avg', 'flatten')
+GATES = ('ambiguity', 'entropy', 'learned', 'hard', 'intrinsic-extrinsic')
 
 PRESETS = {
     'seq': [f'full/{s}/avg/intrinsic-extrinsic' for s in ('hybrid', 'bilstm', 'transformer', 'conformer')],
@@ -41,6 +45,10 @@ def parse_config(spec):
     if len(parts) not in (4, 5):
         raise SystemExit(f"Configuration must be model_type/seq_model/visual_pool/gate[/scales], got {spec!r}")
     model_type, seq_model, visual_pool, gate = parts[:4]
+    for what, value, allowed in (('model_type', model_type, MODEL_TYPES), ('seq_model', seq_model, SEQ_MODELS),
+                                 ('visual_pool', visual_pool, VISUAL_POOLS), ('gate', gate, GATES)):
+        if value not in allowed:
+            raise SystemExit(f"Unknown {what} {value!r} in configuration {spec!r}; choose one of {', '.join(allowed)}")
     scales = [int(x) for x in parts[4].split('-')] if len(parts) == 5 else None
     # the gate does not affect baseline / visual_only models; name them without it
     name = f"{model_type}-{seq_model}-{visual_pool}" + (f"-{gate}" if model_type == 'full' else '')
