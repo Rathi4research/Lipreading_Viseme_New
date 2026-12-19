@@ -1,4 +1,5 @@
 import os
+import random
 import logging
 import torch
 import torch.nn.functional as F
@@ -169,13 +170,19 @@ class GRIDDataset(Dataset):
     video in Config.VIDEO_DIR is cropped on the fly with dlib instead (slow). Clips in which a
     face was detected in fewer than Config.MIN_DETECTED_RATIO of the frames are skipped.
 
+    holdout_fraction / holdout_part ('train' or 'val') / holdout_seed: split each subject's utterances into a
+    training part and a validation part (a seeded random share `holdout_fraction` of every subject goes to 'val'),
+    so validation can be drawn from the training speakers while the test speakers stay completely untouched.
+    The same (fraction, seed) always gives the same split, independent of the training seed.
+
     corrupt_ratio (evaluation only): deterministically replaces roughly that share of each clip's
     frames with the clip's mean frame (time-mask style) and flags them as unreliable — a
     controlled test of robustness to bad frames.
     """
 
     def __init__(self, data_dir, subjects=['s1', 's2', 's3'], transform=None, max_samples_per_subject=None,
-                 augment=False, corrupt_ratio=0.0, min_detected_ratio=None):
+                 augment=False, corrupt_ratio=0.0, min_detected_ratio=None,
+                 holdout_fraction=0.0, holdout_part=None, holdout_seed=0):
         self.data_dir = data_dir
         self.subjects = subjects
         self.transform = transform
@@ -234,6 +241,13 @@ class GRIDDataset(Dataset):
                     'utterance_id': utterance_id
                 })
 
+            if holdout_fraction > 0:
+                if holdout_part not in ('train', 'val'):
+                    raise ValueError("holdout_part must be 'train' or 'val' when holdout_fraction > 0")
+                order = list(range(len(subject_samples)))
+                random.Random(f"{holdout_seed}-{subject}").shuffle(order)
+                held = set(order[:int(round(holdout_fraction * len(order)))])
+                subject_samples = [x for i, x in enumerate(subject_samples) if (i in held) == (holdout_part == 'val')]
             if max_samples_per_subject is not None:
                 subject_samples = subject_samples[:max_samples_per_subject]
             self.samples.extend(subject_samples)
@@ -449,10 +463,12 @@ def make_loader(dataset, shuffle):
 
 
 def create_data_loaders(train_subjects=['s1'], val_subjects=['s2'], test_subjects=['s3'],
-                        max_samples_per_subject=None, test_corrupt_ratio=0.0):
+                        max_samples_per_subject=None, test_corrupt_ratio=0.0, val_from_train=0.0, holdout_seed=0):
     """Create train, validation, and test data loaders.
 
     max_samples_per_subject caps utterances per speaker (e.g. for a quick local run).
+    val_from_train > 0 (GRID): validation is that share of every training speaker's utterances (seeded, see
+    GRIDDataset) instead of val_subjects; training then uses the remaining utterances of the same speakers.
     test_corrupt_ratio applies the controlled frame corruption to the test split only.
 
     Config.DATASET == 'lrw': train_subjects/val_subjects/test_subjects are ignored (LRW's
@@ -478,9 +494,22 @@ def create_data_loaders(train_subjects=['s1'], val_subjects=['s2'], test_subject
                               augment=augment, corrupt_ratio=corrupt)
         return make_loader(dataset, shuffle)
 
+    shared = sorted(set(train_subjects) & set(test_subjects))
+    if shared:
+        logger.warning(f"Training and test speakers overlap ({shared}): this is an overlapped-speaker evaluation, "
+                       f"not an unseen-speaker one")
     # Augmentation only ever applies to the training split (Config.AUGMENT, main.py --no-augment)
-    train_loader = make(train_subjects, shuffle=True, augment=Config.AUGMENT)
-    val_loader = make(val_subjects, shuffle=False, augment=False)
+    if val_from_train > 0:
+        def make_part(part, shuffle, augment):
+            dataset = GRIDDataset(Config.DATA_DIR, subjects=train_subjects, max_samples_per_subject=max_samples_per_subject,
+                                  augment=augment, holdout_fraction=val_from_train, holdout_part=part,
+                                  holdout_seed=holdout_seed)
+            return make_loader(dataset, shuffle)
+        train_loader = make_part('train', shuffle=True, augment=Config.AUGMENT)
+        val_loader = make_part('val', shuffle=False, augment=False)
+    else:
+        train_loader = make(train_subjects, shuffle=True, augment=Config.AUGMENT)
+        val_loader = make(val_subjects, shuffle=False, augment=False)
     test_loader = make(test_subjects, shuffle=False, augment=False, corrupt=test_corrupt_ratio)
 
     return train_loader, val_loader, test_loader

@@ -127,7 +127,8 @@ def train_model(args):
         train_subjects=args.train_subjects,
         val_subjects=args.val_subjects,
         test_subjects=args.test_subjects,
-        max_samples_per_subject=args.max_samples_per_subject
+        max_samples_per_subject=args.max_samples_per_subject,
+        val_from_train=args.val_from_train, holdout_seed=args.holdout_seed
     )
 
     # The model configuration is stored in the checkpoint and reused by evaluate/inference
@@ -227,7 +228,8 @@ def analyze_dataset(args):
         train_subjects=args.train_subjects,
         val_subjects=args.val_subjects,
         test_subjects=args.test_subjects,
-        max_samples_per_subject=args.max_samples_per_subject
+        max_samples_per_subject=args.max_samples_per_subject,
+        val_from_train=args.val_from_train, holdout_seed=args.holdout_seed
     )
 
     # Dataset statistics
@@ -357,6 +359,11 @@ def main():
     # Data configuration
     parser.add_argument('--train-subjects', nargs='+', default=['s1'],
                         help='Subjects for training (GRID only)')
+    parser.add_argument('--val-from-train', type=float, default=0.0,
+                        help='GRID: instead of --val-subjects, hold out this share (e.g. 0.03) of every training '
+                             "speaker's utterances as validation; training uses the rest of the same speakers")
+    parser.add_argument('--holdout-seed', type=int, default=0,
+                        help='Seed of the --val-from-train split (independent of --seed)')
     parser.add_argument('--val-subjects', nargs='+', default=['s2'],
                         help='Subjects for validation (GRID only)')
     parser.add_argument('--test-subjects', nargs='+', default=['s3'],

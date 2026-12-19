@@ -110,6 +110,9 @@ RUN_NAME = "v2-full-hybrid-ie"  #@param {type:"string"}
 RESUME = True  #@param {type:"boolean"}
 VAL_SPEAKERS = "s20 s22"  #@param {type:"string"}
 TEST_SPEAKERS = "s1 s2"  #@param {type:"string"}
+VAL_FROM_TRAIN = 0.0  #@param {type:"number"}
+# 0 = validate on VAL_SPEAKERS (default). > 0 (e.g. 0.03) = LipNet-style split: TEST_SPEAKERS = "s1 s2 s20 s22", training on
+# every other speaker, and validation = this share of the training speakers' own utterances (VAL_SPEAKERS is then ignored).
 TRAIN_SPEAKERS = " ".join(s for s in GRID_ALL.split() if s not in (VAL_SPEAKERS + " " + TEST_SPEAKERS).split())  #@param {type:"raw"}
 MODEL_TYPE = "full"  #@param ["full", "baseline", "visual_only", "visual_word"]
 SEQ_MODEL = "hybrid"  #@param ["hybrid", "bilstm", "transformer", "conformer"]
@@ -148,6 +151,8 @@ DRIVE_PREPROCESSED = f"{OUTPUT_DIR}/preprocessed/{PREPROCESS_TAG}"
 DRIVE_ALIGNMENTS = f"{OUTPUT_DIR}/alignments"
 SINGLE_RUN = RUN_TRAINING and TRAINING_MODE == "single"
 ABLATION_RUN = RUN_TRAINING and TRAINING_MODE == "ablation"
+if VAL_FROM_TRAIN > 0:   # validation comes from the training speakers, so only the test speakers are left out of training
+    TRAIN_SPEAKERS = " ".join(s for s in GRID_ALL.split() if s not in TEST_SPEAKERS.split())
 if ABLATION_RUN and ABLATION_TRAIN_SPEAKERS.strip():
     TRAIN_SPEAKERS = ABLATION_TRAIN_SPEAKERS
 if ABLATION_RUN:
@@ -507,6 +512,10 @@ code(r'''
 COMMON = (f"--data-dir {LOCAL_DATA} --dataset {DATASET} --train-subjects {TRAIN_SPEAKERS} "
           f"--val-subjects {VAL_SPEAKERS} --test-subjects {TEST_SPEAKERS} --batch-size {BATCH_SIZE} "
           f"--num-workers {NUM_WORKERS} --seed {SEED} --min-detected-ratio {MIN_DETECTED_RATIO} --patience {PATIENCE}")
+if VAL_FROM_TRAIN > 0:
+    COMMON += f" --val-from-train {VAL_FROM_TRAIN}"
+    print(f"LipNet-style split: test {TEST_SPEAKERS}; training speakers {len(TRAIN_SPEAKERS.split())}; "
+          f"validation = {VAL_FROM_TRAIN:.0%} of each training speaker's utterances")
 if DATASET == "lrw":
     COMMON += f" --lrw-dir {LRW_LOCAL_DIR}"
 if RUN_TRAINING:

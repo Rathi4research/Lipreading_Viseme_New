@@ -216,6 +216,11 @@ checkpoint before rebuilding the model, so `evaluate`/`inference` need no `--dat
   optional fifth part = scales such as `1` or `1-3`) removes the multi-scale mixing: one fusion module, scale attention
   trivially 1. `fusion_scales` is stored in `model_config` only when it differs from the default (1 3 5 7), so existing
   checkpoints load and resume unchanged. Run folders get a `-scale<k>` suffix.
+- **LipNet-style GRID split** (`--val-from-train 0.03`, `--holdout-seed 0`): validation is that share of every training
+  speaker's own utterances (seeded; the same split for any `--seed`), so the four LipNet test speakers can all be tested:
+  `--train-subjects <all except s1 s2 s20 s22> --test-subjects s1 s2 s20 s22 --val-from-train 0.03` (`--val-subjects` is then
+  ignored). Notebook: `VAL_FROM_TRAIN = 0.03` and `TEST_SPEAKERS = "s1 s2 s20 s22"` (training speakers are derived). A warning is
+  logged if training and test speakers overlap.
 - **Per-clip results and analysis**: for LRW, `run_evaluation(full=True)` also returns `clips`, one compact
   list per test clip `[utterance id, reference word, lexicon-decoded word, greedy text, number of unreliable
   frames, mean gate language weight]`, saved in `test_results.json`/`evaluation_results*.json`.
