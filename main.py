@@ -371,6 +371,8 @@ def main():
     parser.add_argument('--seed', type=int, default=Config.SEED, help='Random seed')
     parser.add_argument('--select-metric', choices=['cer', 'wer'], default=Config.SELECT_METRIC,
                         help='Validation metric for the best checkpoint and early stopping')
+    parser.add_argument('--patience', type=int, default=Config.PATIENCE,
+                        help='Early-stopping patience in epochs (use a value above --num-epochs to train the full schedule)')
     parser.add_argument('--no-amp', action='store_true', help='Disable mixed precision on CUDA')
     parser.add_argument('--min-detected-ratio', type=float, default=Config.MIN_DETECTED_RATIO,
                         help='Skip clips with a face detected in fewer than this share of frames')
@@ -427,6 +429,7 @@ def main():
     Config.MIN_DETECTED_RATIO = args.min_detected_ratio
     Config.AMP = not args.no_amp
     Config.SELECT_METRIC = args.select_metric
+    Config.PATIENCE = args.patience
     set_seed(args.seed)
     Config.set_data_dir(args.data_dir)
     Config.set_dataset(args.dataset)

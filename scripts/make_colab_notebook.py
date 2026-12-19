@@ -123,6 +123,8 @@ AMP = True  #@param {type:"boolean"}
 SEED = 42  #@param {type:"integer"}
 NUM_WORKERS = 2  #@param {type:"integer"}
 MIN_DETECTED_RATIO = 0.5  #@param {type:"number"}
+PATIENCE = 10  #@param {type:"integer"}
+# early-stopping patience in epochs; set it above NUM_EPOCHS (e.g. 100) to always train the full cosine schedule
 CORRUPT_RATIO = 0.3  #@param {type:"number"}
 DEMO_SAMPLES = 3  #@param {type:"integer"}
 
@@ -504,7 +506,7 @@ viseme distribution of one training batch. A quick way to catch missing or misma
 code(r'''
 COMMON = (f"--data-dir {LOCAL_DATA} --dataset {DATASET} --train-subjects {TRAIN_SPEAKERS} "
           f"--val-subjects {VAL_SPEAKERS} --test-subjects {TEST_SPEAKERS} --batch-size {BATCH_SIZE} "
-          f"--num-workers {NUM_WORKERS} --seed {SEED} --min-detected-ratio {MIN_DETECTED_RATIO}")
+          f"--num-workers {NUM_WORKERS} --seed {SEED} --min-detected-ratio {MIN_DETECTED_RATIO} --patience {PATIENCE}")
 if DATASET == "lrw":
     COMMON += f" --lrw-dir {LRW_LOCAL_DIR}"
 if RUN_TRAINING:
