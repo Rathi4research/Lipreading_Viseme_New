@@ -87,11 +87,13 @@ class AdaptiveFusionModule(nn.Module):
 class MultiScaleAdaptiveFusion(nn.Module):
     """Runs the fusion at 1/3/5/7-frame temporal scales and combines them with learned scale attention."""
 
+    DEFAULT_SCALES = (1, 3, 5, 7)
+
     def __init__(self, visual_dim=Config.HIDDEN_DIM, language_dim=Config.HIDDEN_DIM * 2,
-                 fusion_dim=Config.HIDDEN_DIM, gate=None):
+                 fusion_dim=Config.HIDDEN_DIM, gate=None, scales=None):
         super().__init__()
         self.gate = gate or Config.GATE
-        self.scales = [1, 3, 5, 7]
+        self.scales = list(scales) if scales else list(self.DEFAULT_SCALES)   # a single scale = no multi-scale mixing
         self.fusion_modules = nn.ModuleList([
             AdaptiveFusionModule(visual_dim, language_dim, fusion_dim, self.gate) for _ in self.scales])
         self.fixed_attention = None   # analysis only (scripts/gate_control.py): constant scale-attention weights

@@ -89,6 +89,8 @@ def main():
     args = ap.parse_args()
 
     model = ModelFactory.load_pretrained_model(args.checkpoint_path)
+    if args.data_dir:
+        Config.set_data_dir(args.data_dir)
     if model.model_type != 'full':
         sys.exit("needs a model_type=full checkpoint")
     device = torch.device(args.device)

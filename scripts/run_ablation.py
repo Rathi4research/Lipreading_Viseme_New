@@ -2,7 +2,8 @@
 and training settings, each in its own run folder. Re-running continues where it stopped: finished runs
 are skipped and an interrupted run resumes from its last_model.pth.
 
-A configuration is written model_type/seq_model/visual_pool/gate, e.g. full/bilstm/avg/intrinsic-extrinsic.
+A configuration is written model_type/seq_model/visual_pool/gate[/scales], e.g. full/bilstm/avg/intrinsic-extrinsic;
+the optional scales (e.g. 1, or 1-3) set the fusion's temporal scales (default 1-3-5-7; 1 = no multi-scale mixing).
 Presets:
   seq    full model, intrinsic-extrinsic gate, sequence encoders hybrid | bilstm | transformer | conformer
   gate   hybrid encoder; gates intrinsic-extrinsic | ambiguity | entropy | learned | hard, plus the baseline
@@ -35,13 +36,18 @@ PRESETS = {
 
 
 def parse_config(spec):
+    """model_type/seq_model/visual_pool/gate[/scales]; scales is optional, e.g. 1 or 1-3 (default 1-3-5-7)"""
     parts = spec.split('/')
-    if len(parts) != 4:
-        raise SystemExit(f"Configuration must be model_type/seq_model/visual_pool/gate, got {spec!r}")
-    model_type, seq_model, visual_pool, gate = parts
+    if len(parts) not in (4, 5):
+        raise SystemExit(f"Configuration must be model_type/seq_model/visual_pool/gate[/scales], got {spec!r}")
+    model_type, seq_model, visual_pool, gate = parts[:4]
+    scales = [int(x) for x in parts[4].split('-')] if len(parts) == 5 else None
     # the gate does not affect baseline / visual_only models; name them without it
     name = f"{model_type}-{seq_model}-{visual_pool}" + (f"-{gate}" if model_type == 'full' else '')
-    return name, {'model_type': model_type, 'seq_model': seq_model, 'visual_pool': visual_pool, 'gate': gate}
+    if scales and scales != [1, 3, 5, 7]:
+        name += "-scale" + "-".join(map(str, scales))
+    return name, {'model_type': model_type, 'seq_model': seq_model, 'visual_pool': visual_pool, 'gate': gate,
+                  **({'fusion_scales': scales} if scales and scales != [1, 3, 5, 7] else {})}
 
 
 def flag_value(args, flag):
@@ -91,7 +97,7 @@ def main():
     if not specs:
         parser.error('give --preset and/or --configs')
     for bad in ('--checkpoint-dir', '--local-checkpoints', '--resume-from', '--model-type', '--seq-model',
-                '--visual-pool', '--gate'):
+                '--visual-pool', '--gate', '--fusion-scales'):
         if bad in train_args:
             parser.error(f"{bad} is set per configuration by this script; remove it from the pass-through arguments")
 
@@ -128,6 +134,8 @@ def main():
             cmd = [args.python, 'main.py', 'train', *train_args, '--checkpoint-dir', run_dir,
                    '--model-type', cfg['model_type'], '--seq-model', cfg['seq_model'],
                    '--visual-pool', cfg['visual_pool'], '--gate', cfg['gate']]
+            if cfg.get('fusion_scales'):
+                cmd += ['--fusion-scales', *map(str, cfg['fusion_scales'])]
             last = os.path.join(run_dir, 'last_model.pth')
             if os.path.exists(last):
                 cmd += ['--resume-from', last]

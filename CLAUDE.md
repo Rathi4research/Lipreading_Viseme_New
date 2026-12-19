@@ -212,6 +212,10 @@ checkpoint before rebuilding the model, so `evaluate`/`inference` need no `--dat
   another clip of its batch (same distribution, no link to its own input). Results (8-speaker seeds 1, entropy seeds 1-2 and
   the 29-speaker model): freezing the attention costs +6.9 to +20.0 WER points and shuffling +9.1 to +14.1, versus ~0 for
   freezing the gate weights; the seed-2 intrinsic-extrinsic model learned a constant attention and is unaffected.
+- **Single-scale fusion ablation**: `--fusion-scales 1` (or `full/conformer/avg/intrinsic-extrinsic/1` in `run_ablation.py`,
+  optional fifth part = scales such as `1` or `1-3`) removes the multi-scale mixing: one fusion module, scale attention
+  trivially 1. `fusion_scales` is stored in `model_config` only when it differs from the default (1 3 5 7), so existing
+  checkpoints load and resume unchanged. Run folders get a `-scale<k>` suffix.
 - **Per-clip results and analysis**: for LRW, `run_evaluation(full=True)` also returns `clips`, one compact
   list per test clip `[utterance id, reference word, lexicon-decoded word, greedy text, number of unreliable
   frames, mean gate language weight]`, saved in `test_results.json`/`evaluation_results*.json`.

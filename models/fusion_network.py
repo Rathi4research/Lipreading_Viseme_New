@@ -40,7 +40,7 @@ class VisemePhonemeAdaptiveModel(nn.Module):
     """
 
     def __init__(self, num_visemes=12, num_phonemes=len(Config.PHONEMES), model_type='full',
-                 seq_model=None, visual_pool=None, gate=None):
+                 seq_model=None, visual_pool=None, gate=None, fusion_scales=None):
         super().__init__()
         seq_model = seq_model or Config.SEQ_MODEL
         visual_pool = visual_pool or Config.VISUAL_POOL
@@ -54,6 +54,11 @@ class VisemePhonemeAdaptiveModel(nn.Module):
         self.model_type = model_type
         self.model_config = {'model_type': model_type, 'seq_model': seq_model,
                              'visual_pool': visual_pool, 'gate': gate}
+        fusion_scales = tuple(fusion_scales) if fusion_scales else None
+        if fusion_scales == MultiScaleAdaptiveFusion.DEFAULT_SCALES:
+            fusion_scales = None
+        if fusion_scales:   # only recorded when non-default, so existing checkpoints keep their model_config
+            self.model_config['fusion_scales'] = list(fusion_scales)
         # Speakers seen in training (set by the trainer, stored in checkpoints); others use the
         # language model's "unknown speaker" embedding.
         self.known_speakers = []
@@ -68,7 +73,7 @@ class VisemePhonemeAdaptiveModel(nn.Module):
         if model_type in ('full', 'baseline'):
             self.language_model = ContextualLanguageModel(num_speakers=Config.NUM_SPEAKERS)
         if model_type == 'full':
-            self.adaptive_fusion = MultiScaleAdaptiveFusion(H, H * 2, H, gate)
+            self.adaptive_fusion = MultiScaleAdaptiveFusion(H, H * 2, H, gate, scales=fusion_scales)
         elif model_type == 'baseline':
             self.static_fusion = nn.Sequential(nn.Linear(H * 3, H), nn.ReLU(), nn.Dropout(Config.DROPOUT_RATE))
 
@@ -262,9 +267,9 @@ class ModelFactory:
     """Builds and loads model variants"""
 
     @staticmethod
-    def create(model_type='full', seq_model=None, visual_pool=None, gate=None):
+    def create(model_type='full', seq_model=None, visual_pool=None, gate=None, fusion_scales=None):
         return VisemePhonemeAdaptiveModel(model_type=model_type, seq_model=seq_model,
-                                          visual_pool=visual_pool, gate=gate)
+                                          visual_pool=visual_pool, gate=gate, fusion_scales=fusion_scales)
 
     @staticmethod
     def create_baseline_model():

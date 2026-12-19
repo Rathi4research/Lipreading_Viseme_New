@@ -115,7 +115,7 @@ def set_seed(seed):
 
 def build_model(args):
     return ModelFactory.create(args.model_type or 'full', seq_model=args.seq_model, visual_pool=args.visual_pool,
-                               gate=args.gate)
+                               gate=args.gate, fusion_scales=args.fusion_scales)
 
 
 def train_model(args):
@@ -333,6 +333,9 @@ def main():
                         help='Spatial pooling at the end of the 3D CNN (training)')
     parser.add_argument('--gate', choices=['ambiguity', 'entropy', 'learned', 'hard', 'intrinsic-extrinsic'],
                         default=Config.GATE, help='Fusion gate for --model-type full (training)')
+    parser.add_argument('--fusion-scales', type=int, nargs='+', default=None,
+                        help='Temporal scales of the multi-scale fusion for --model-type full (default 1 3 5 7); '
+                             '"--fusion-scales 1" removes the multi-scale mixing (single-scale ablation)')
     parser.add_argument('--model-type', choices=['full', 'baseline', 'visual_only', 'visual_word'],
                         default=None,
                         help="Model variant for training (default: full). For evaluate/inference "
