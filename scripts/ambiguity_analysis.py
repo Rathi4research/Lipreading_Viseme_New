@@ -79,6 +79,10 @@ def main():
           f"{c['alpha'][c['true_amb'] > Config.AMBIGUITY_THRESHOLD].mean():.3f} vs low {c['alpha'][c['true_amb'] <= Config.AMBIGUITY_THRESHOLD].mean():.3f}")
     print(f"2. predicting the model's own frame-level phoneme errors: AUROC(alpha) = {auroc(c['alpha'], c['err']):.3f}; "
           f"AUROC(true-viseme ambiguity, oracle) = {auroc(c['true_amb'], c['err']):.3f}; overall error rate {c['err'].mean():.3f}")
+    hi = c['true_amb'] > Config.AMBIGUITY_THRESHOLD
+    print(f"   speech frames only, phoneme accuracy for frames whose TRUE viseme is high-ambiguity: {1 - c['err'][hi].mean():.3f} "
+          f"(n={int(hi.sum())}) vs low-ambiguity: {1 - c['err'][~hi].mean():.3f} (n={int((~hi).sum())})  "
+          f"[silence frames, which count as low-ambiguity and are easy, are excluded here]")
     edges = np.quantile(c['alpha'], [1 / 3, 2 / 3])
     terc = np.digitize(c['alpha'], edges)
     print("   phoneme error rate by alpha tercile (low / mid / high): "
